@@ -17,6 +17,8 @@ export const PANEL_TEXT = {
   conflictToken: "changed elsewhere",
   changedSince: "Changed since you opened it.",
   empty: "(empty)",
+  /** A history entry was put into the draft. Nothing is saved until the Editor saves. */
+  restored: (locale: string) => `Earlier ${locale} version put into the draft. Save to keep it.`,
 } as const;
 
 // ---------------------------------------------------------------------------

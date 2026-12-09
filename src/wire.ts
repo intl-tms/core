@@ -105,6 +105,80 @@ export interface StaticUsage {
 /** A record that a key is used in one place. */
 export type Usage = RuntimeUsage | StaticUsage;
 
+/** Who made a change, as a history entry names them. */
+export interface HistoryAuthor {
+  id: string;
+  name?: string;
+}
+
+/**
+ * One recorded change to one Locale of a key. The columns are the row as it
+ * was after the change; a column the record does not hold is absent, so a
+ * record of a partial write carries only what that write touched.
+ */
+export interface HistoryEntry {
+  /** Unique among the key's entries. */
+  id: string;
+  locale: string;
+  value?: string;
+  fields?: Record<string, string>;
+  /** When the change was made, ISO 8601. */
+  at: string;
+  by?: HistoryAuthor;
+}
+
+/** What a history read asks for. Every member is optional: none means every Locale, from the newest. */
+export interface HistoryQuery {
+  /** Only this Locale's entries. */
+  locale?: string;
+  /** Where the previous page ended, exactly as its `next` said. */
+  cursor?: string;
+}
+
+/** One page of a key's history, newest first. */
+export interface HistoryPage {
+  entries: HistoryEntry[];
+  /** Where the next, older page starts. Absent on the last page. */
+  next?: string;
+}
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * Reads one history entry from untrusted data, rebuilt from the members the
+ * wire defines and nothing else. Answers what is wrong with it instead when it
+ * does not fit, so the server can name the Developer's bug and a tool can drop
+ * the entry.
+ */
+export function readHistoryEntry(raw: unknown): HistoryEntry | string {
+  if (!isPlainObject(raw)) return "must be an object";
+  if (typeof raw.id !== "string" || raw.id === "") return "id must be a non-empty string";
+  if (typeof raw.locale !== "string" || raw.locale === "") return "locale must be a non-empty string";
+  if (typeof raw.at !== "string" || Number.isNaN(Date.parse(raw.at))) return "at must be an ISO 8601 time";
+  const entry: HistoryEntry = { id: raw.id, locale: raw.locale, at: raw.at };
+  if (raw.value !== undefined) {
+    if (typeof raw.value !== "string") return "value must be a string";
+    entry.value = raw.value;
+  }
+  if (raw.fields !== undefined) {
+    if (!isPlainObject(raw.fields)) return "fields must be an object";
+    const fields: Record<string, string> = {};
+    for (const name of Object.keys(raw.fields)) {
+      const column = raw.fields[name];
+      if (typeof column !== "string") return `field "${name}" must be a string`;
+      // Defined, not assigned: a column named __proto__ must stay a column.
+      Object.defineProperty(fields, name, { value: column, enumerable: true, writable: true, configurable: true });
+    }
+    entry.fields = fields;
+  }
+  if (raw.by !== undefined) {
+    if (!isPlainObject(raw.by) || typeof raw.by.id !== "string" || raw.by.id === "") return "by must be { id: string, name?: string }";
+    if (raw.by.name !== undefined && typeof raw.by.name !== "string") return "by.name must be a string";
+    entry.by = raw.by.name === undefined ? { id: raw.by.id } : { id: raw.by.id, name: raw.by.name };
+  }
+  return entry;
+}
+
 /** How a request failed, for tools that branch on the class instead of the text. */
 export type FailureClass = "config-not-loaded" | "offline" | "timeout" | "network" | "unauthenticated" | "forbidden" | "invalid" | "conflict" | "not-found" | "server" | "unknown";
 

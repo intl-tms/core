@@ -8,14 +8,14 @@
 
 import { SHARED_NOTICE, isSharedKey } from "./classification.js";
 import type { FieldDef } from "./config.js";
-import { conflictNotice, explainSaveFailure, hiddenErrors, relativeTime, resolveToolbarFilters, shouldRenderToolbar, usagePath, visibleLocales, type PanelWrite, type ResolvedFilter } from "./panel-logic.js";
+import { PANEL_TEXT, conflictNotice, explainSaveFailure, hiddenErrors, relativeTime, resolveToolbarFilters, shouldRenderToolbar, usagePath, visibleLocales, type PanelWrite, type ResolvedFilter } from "./panel-logic.js";
 import { languageName } from "./panel-language.js";
 import { characterCount, lengthLimit } from "./panel-length.js";
 import { createLog, LOG_EMPTY_TEXT, type Log } from "./panel-log.js";
-import { createPanelStore, type PanelConfig, type PanelState, type PersistOutcome } from "./panel-store.js";
+import { createPanelStore, type HistoryLoad, type PanelConfig, type PanelHistory, type PanelState, type PersistOutcome } from "./panel-store.js";
 import { THEMES, memoryTheme, type ThemeSetting } from "./panel-theme.js";
 import type { SessionSink } from "./session.js";
-import { fieldText } from "./wire.js";
+import { fieldText, type HistoryEntry, type HistoryQuery } from "./wire.js";
 
 const list = (items: readonly string[]): string => items.join(", ");
 
@@ -69,6 +69,18 @@ export const PANEL_VIEW_TEXT = {
   usedOnNone: "No pages recorded yet.",
   usedOnCount: (count: number) => `×${count}`,
   usedOnNewTab: "↗ new tab",
+  /** History: what the website recorded. Nothing here is claimed unless the website says it. */
+  historyTitle: "History",
+  historyLoading: "Loading…",
+  historyFailed: "Couldn’t load history",
+  historyRetry: "Try again",
+  historyNone: "No changes recorded yet.",
+  historyBy: (name: string) => `by ${name}`,
+  historyRestore: "Restore",
+  historyRestoreLabel: (language: string, when: string) => `Put the ${language} version from ${when} into the draft`,
+  historyMore: "Show older",
+  historyMoreFailed: "Couldn’t load older changes. Try again",
+  historyFieldsJoin: " · ",
   hiddenTooltip: (attribute: string, key: string) => `${attribute} · ${key}`,
   /** The panel's sections, and the Editor's own Settings beside them. */
   tabs: {
@@ -125,6 +137,8 @@ export const PANEL_VIEW_TEXT = {
     values: (key: string, locales: readonly string[]) => `${key} -> ${locales.length > 0 ? list(locales) : "(no stored rows)"}`,
     valuesFailed: (key: string) => `${key} READ FAILED -- the panel is showing the on-page value only`,
     saveSent: (key: string) => `PUT ${key}`,
+    history: (key: string, count: number) => `${key} -> ${count} ${count === 1 ? "entry" : "entries"}`,
+    historyFailed: (key: string) => `${key} HISTORY FAILED`,
     saved: "saved",
     refused: "refused: changed elsewhere",
     failed: "FAILED",
@@ -149,6 +163,12 @@ export interface PanelViewOptions {
   container: HTMLElement;
   /** Saves a key's writes. Resolves with the result, or with nothing when there was no answer at all. */
   save: (key: string, writes: Record<string, PanelWrite>) => Promise<PersistOutcome | undefined>;
+  /**
+   * Loads one page of a key's history. Resolves with the page, or with nothing
+   * when there was no answer. Without it, or when the website serves no
+   * history, the panel shows no History section.
+   */
+  history?: (key: string, query: HistoryQuery) => Promise<HistoryLoad | undefined>;
   /** Follows a "Used on" address. Without it the addresses are listed and do nothing. */
   navigate?: (url: string) => void;
   /** Finds a marked translation on the page, by its id. */
@@ -339,7 +359,25 @@ export function createPanelView(options: PanelViewOptions): PanelView {
     return outcome;
   }
 
-  const store = createPanelStore({ persist });
+  async function loadHistory(key: string, query: HistoryQuery): Promise<HistoryLoad | undefined> {
+    let load: HistoryLoad | undefined;
+    try {
+      load = await options.history!(key, query);
+    } catch (error) {
+      log.add("history", DIAGNOSTICS.historyFailed(key), error instanceof Error ? error.message : String(error));
+      failure();
+      throw error;
+    }
+    if (load === undefined || load.error === true) {
+      log.add("history", DIAGNOSTICS.historyFailed(key));
+      failure();
+    } else {
+      log.add("history", DIAGNOSTICS.history(key, load.entries.length));
+    }
+    return load;
+  }
+
+  const store = createPanelStore(options.history === undefined ? { persist } : { persist, loadHistory });
 
   // ---------------------------------------------------------------------
   // Skeleton: built once. Repaints fill it.
@@ -536,7 +574,22 @@ export function createPanelView(options: PanelViewOptions): PanelView {
   const usedOnBody = element("div", "used-on-body");
   usedOn.append(element("h3", undefined, TEXT.usedOnTitle), usedOnBody);
 
-  selection.append(title, keyLine, sharedNotice, description, section, toolbar, toolbarHint, rows, actions, status, usedOn);
+  /*
+   * History: a native disclosure, closed until the Editor asks, because
+   * loading it costs the website a lookup most openings never need.
+   */
+  const history = element("details", "history");
+  history.className = "history";
+  history.hidden = true;
+  const historySummary = element("summary", "history-title", TEXT.historyTitle);
+  const historyBody = element("div", "history-body");
+  history.append(historySummary, historyBody);
+  history.addEventListener("toggle", () => {
+    if (history.open && store.getState().history.status === "idle") store.loadHistory();
+    paintHistory();
+  });
+
+  selection.append(title, keyLine, sharedNotice, description, section, toolbar, toolbarHint, rows, actions, status, usedOn, history);
   editor.append(placeholder, selection);
 
   /*
@@ -1239,6 +1292,104 @@ export function createPanelView(options: PanelViewOptions): PanelView {
     usedOnBody.replaceChildren(list);
   }
 
+  /** A history entry's Fields in words: the Schema's labels and option labels where it has them. */
+  function historyFields(fields: Readonly<Record<string, string>>): string {
+    const declared = store.getState().schema?.fields ?? [];
+    return Object.entries(fields)
+      .map(([name, column]) => {
+        const field = declared.find((candidate) => candidate.name === name);
+        const label = field !== undefined && "label" in field && typeof field.label === "string" && field.label !== "" ? field.label : name;
+        const option = field?.type === "select" ? field.options.find((candidate) => candidate.value === column)?.label : undefined;
+        return `${label}: ${option ?? column}`;
+      })
+      .join(TEXT.historyFieldsJoin);
+  }
+
+  /** Whether restoring an entry would put anything into a draft the website has. */
+  function restorable(entry: HistoryEntry, state: PanelState): boolean {
+    if (!state.rowOrder.includes(entry.locale)) return false;
+    if (entry.value !== undefined) return true;
+    const writable = (state.schema?.fields ?? []).filter((field) => field.type !== "readonly").map((field) => field.name);
+    return Object.keys(entry.fields ?? {}).some((name) => writable.includes(name));
+  }
+
+  function historyItem(entry: HistoryEntry, state: PanelState): HTMLElement {
+    const item = element("li", "history-item");
+    item.dataset.entry = entry.id;
+    const language = languageName(entry.locale);
+    const when = relativeTime(entry.at, now());
+    const head = element("div");
+    head.className = "history-head";
+    head.append(element("span", "history-language", language), " ", element("span", "history-time", when));
+    if (entry.by !== undefined) head.append(" ", element("span", "history-by", TEXT.historyBy(entry.by.name ?? entry.by.id)));
+    item.append(head);
+    if (entry.value !== undefined) {
+      const value = element("p", "history-value", entry.value === "" ? PANEL_TEXT.empty : entry.value);
+      if (entry.value === "") value.dataset.empty = "true";
+      item.append(value);
+    }
+    if (entry.fields !== undefined && Object.keys(entry.fields).length > 0) item.append(element("p", "history-fields", historyFields(entry.fields)));
+    if (restorable(entry, state)) {
+      const restore = element("button", "history-restore", TEXT.historyRestore);
+      restore.type = "button";
+      restore.setAttribute("aria-label", TEXT.historyRestoreLabel(language, when));
+      restore.addEventListener("click", () => {
+        harvest();
+        store.restore(entry.id);
+        // What was put into the draft is shown: a language the Editor hid comes back.
+        if (chosen !== undefined) chosen.add(entry.locale);
+        paintRows();
+        paintStatus();
+        paintPage();
+      });
+      item.append(restore);
+    }
+    return item;
+  }
+
+  /** What was last painted, so a store change that is not about history repaints nothing here. */
+  let paintedHistory: { available: boolean; status: PanelHistory["status"]; entries: readonly HistoryEntry[]; more: boolean; selection: number | undefined } | undefined;
+
+  function paintHistory(): void {
+    const state = store.getState();
+    const { available, status: loading, entries, more } = state.history;
+    paintedHistory = { available, status: loading, entries, more, selection: state.selection?.id };
+    history.hidden = !available || state.selection === undefined;
+    if (history.hidden) return;
+    if (entries.length === 0) {
+      const text = loading === "error" ? TEXT.historyFailed : loading === "loaded" ? TEXT.historyNone : TEXT.historyLoading;
+      const parts: HTMLElement[] = [element("p", "history-state", text)];
+      if (loading === "error") {
+        const retry = element("button", "history-retry", TEXT.historyRetry);
+        retry.type = "button";
+        retry.addEventListener("click", () => store.loadHistory());
+        parts.push(retry);
+      }
+      historyBody.replaceChildren(...parts);
+      return;
+    }
+    const list = element("ul", "history-list");
+    list.append(...entries.map((entry) => historyItem(entry, state)));
+    const parts: HTMLElement[] = [list];
+    if (more) {
+      const older = element("button", "history-more", loading === "loading" ? TEXT.historyLoading : loading === "error" ? TEXT.historyMoreFailed : TEXT.historyMore);
+      older.type = "button";
+      older.disabled = loading === "loading";
+      older.addEventListener("click", () => store.loadMoreHistory());
+      parts.push(older);
+    }
+    historyBody.replaceChildren(...parts);
+  }
+
+  // History arrives whenever the website answers, so it repaints itself.
+  store.subscribe(() => {
+    const state = store.getState();
+    const next = state.history;
+    const last = paintedHistory;
+    if (last !== undefined && last.available === next.available && last.status === next.status && last.entries === next.entries && last.more === next.more && last.selection === state.selection?.id) return;
+    paintHistory();
+  });
+
   /**
    * The page's inventory: everything the last scan found. The session
    * publishes the Hidden subset on its own, so that stands in until a scan is
@@ -1428,6 +1579,9 @@ export function createPanelView(options: PanelViewOptions): PanelView {
       paintRows();
       paintStatus();
       paintUsedOn();
+      // An Editor who left History open wants it for this key too.
+      if (history.open) store.loadHistory();
+      paintHistory();
       paintPage();
     },
 
@@ -1458,6 +1612,7 @@ export function createPanelView(options: PanelViewOptions): PanelView {
       log.add("config", DIAGNOSTICS.config(config.locales ?? [], config.sourceLocale, config.schema !== undefined));
       paintToolbar();
       paintRows();
+      paintHistory();
     },
 
     setHidden(items) {

@@ -7,7 +7,7 @@ import { pairingRoutes, type Pairing } from "./pairing.js";
 import { EDITING_TOKEN_HEADER, type SignInDescriptor } from "./sign-in.js";
 import type { MaybePromise, StorageAdapter, StorageContext, UntypedStorageAdapter, UntypedWrite } from "./storage.js";
 import { isHttpUrl } from "./usage.js";
-import { conflictingColumns, isEmptyPatch, writePatch, type ExpectedValues, type KeyMeta, type UsageReport } from "./wire.js";
+import { conflictingColumns, isEmptyPatch, readHistoryEntry, writePatch, type ExpectedValues, type HistoryEntry, type HistoryPage, type HistoryQuery, type KeyMeta, type UsageReport } from "./wire.js";
 
 
 /** The configuration shape a handler accepts. */
@@ -36,6 +36,13 @@ export interface HandlerOptions<C extends AnyConfig> {
   authorize: Authorize;
   /** Key metadata, from somewhere other than the translation store. May be asynchronous and may have nothing for a key. */
   metadata?: (key: string) => MaybePromise<KeyMeta | undefined | null>;
+  /**
+   * A key's recorded changes, newest first, one page at a time, from wherever
+   * the Developer keeps them. The Core records nothing: with no hook there is
+   * no history route and none is advertised. An entry may hold a `Date` as its
+   * time and a number as its id; everything else is sent as the wire defines it.
+   */
+  history?: (key: string, query: HistoryQuery, context: StorageContext) => MaybePromise<HistorySource | undefined | null>;
   /** Receives the real cause of a 500 and the request. Defaults to the console. */
   onError?: (error: unknown, request: Request) => void;
   /** Cross-origin access, for a caller on another origin such as a workbench addon. */
@@ -46,6 +53,49 @@ export interface HandlerOptions<C extends AnyConfig> {
    * in every `401`. A code is handed only to an origin in `cors.origins`.
    */
   pairing?: Pairing<Identity>;
+}
+
+/**
+ * One history entry as a hook may hand it over: the row as it was after one
+ * change. A time may be a `Date` and an id a number, and an optional member
+ * may be `undefined`, so a database row maps across without ceremony.
+ */
+export interface HistorySourceEntry {
+  /** Unique among the key's entries. */
+  id: string | number;
+  locale: string;
+  value?: string | undefined;
+  fields?: Readonly<Record<string, string>> | undefined;
+  /** When the change was made. */
+  at: string | Date;
+  by?: { id: string; name?: string | undefined } | undefined;
+}
+
+/** One page of history as a hook may hand it over. */
+export interface HistorySource {
+  entries: readonly HistorySourceEntry[];
+  /** Where the next, older page starts, passed back as the next query's `cursor`. Leave it out, or empty, on the last page. */
+  next?: string | undefined;
+}
+
+/**
+ * Rebuilds a hook's page from the members the wire defines, so a database row
+ * handed over whole sends nothing else: no email beside an author's name, no
+ * internal column. A page that does not fit is the Developer's bug and throws,
+ * naming the entry, so it reaches `onError` as a 500 instead of a panel.
+ */
+function historyPage(source: HistorySource | undefined | null): HistoryPage {
+  if (source === undefined || source === null) return { entries: [] };
+  if (!isObject(source) || !Array.isArray(source.entries)) throw new Error("history: the hook must return { entries: [...], next? }");
+  if (source.next !== undefined && typeof source.next !== "string") throw new Error("history: next must be a string");
+  const entries = source.entries.map((raw: unknown, index): HistoryEntry => {
+    // What a database hands over most often is turned into the wire's form first.
+    const given = isObject(raw) ? { ...raw, ...(typeof raw.id === "number" && Number.isFinite(raw.id) ? { id: String(raw.id) } : {}), ...(raw.at instanceof Date ? { at: Number.isNaN(raw.at.getTime()) ? "" : raw.at.toISOString() } : {}) } : raw;
+    const entry = readHistoryEntry(given);
+    if (typeof entry === "string") throw new Error(`history entry ${index}: ${entry}`);
+    return entry;
+  });
+  return source.next === undefined || source.next === "" ? { entries } : { entries, next: source.next };
 }
 
 /** One function from a web request to a web response. It never rejects. */
@@ -151,7 +201,16 @@ export function createHandler<C extends AnyConfig>(options: HandlerOptions<C>): 
   const locales = new Set<string>(config.locales);
   const localeList = config.locales.join(", ");
   // The capabilities only the handler knows are added once, here, to what is served.
-  const served = options.metadata === undefined ? config : { ...config, capabilities: [...config.capabilities, "meta" as const] };
+  const handlerCapabilities = [...(options.metadata === undefined ? [] : ["meta" as const]), ...(options.history === undefined ? [] : ["history" as const])];
+  const served =
+    handlerCapabilities.length === 0
+      ? config
+      : {
+          ...config,
+          capabilities: [...config.capabilities, ...handlerCapabilities],
+          // The handler serves history itself, so its address is where the handler is mounted.
+          ...(options.history === undefined ? {} : { endpoints: { ...config.endpoints, history: `${new URL(config.basePath ?? config.endpoints.values).origin}${mount}/keys/{key}/history` } }),
+        };
   const cors = options.cors;
   if (cors?.origins.includes("*")) {
     throw new ConfigError("cors.origins contains a wildcard", "a wildcard origin cannot be combined with credentials, so cross-origin access is only allowed for an explicit list", "list each origin exactly as a browser sends it, for example https://app.example.com");
@@ -207,6 +266,20 @@ export function createHandler<C extends AnyConfig>(options: HandlerOptions<C>): 
   };
 
   const bad = (reason: string, code: ErrorCode = "invalid-request"): Response => fail(400, reason, code);
+
+  /** A page of a key's history. The query is validated and rebuilt, like a write. */
+  const readHistory = async (request: Request, key: string, context: StorageContext): Promise<Response> => {
+    const params = new URL(request.url).searchParams;
+    const query: HistoryQuery = {};
+    const locale = params.get("locale") ?? "";
+    if (locale !== "") {
+      if (!locales.has(locale)) return bad(`unknown locale "${locale}" -- configured: [${localeList}]`);
+      query.locale = locale;
+    }
+    const cursor = params.get("cursor") ?? "";
+    if (cursor !== "") query.cursor = cursor;
+    return json(200, historyPage(await options.history!(key, query, context)));
+  };
 
   /**
    * Validates a write body and rebuilds it from the validated properties, so
@@ -354,6 +427,10 @@ export function createHandler<C extends AnyConfig>(options: HandlerOptions<C>): 
     if (segments.length === 2 && first === "keys" && second !== "") {
       const key = second as string;
       return { methods: "GET, PUT", serve: (request, context) => (request.method === "PUT" ? writeKey(request, key, context) : readKey(key, context)) };
+    }
+    if (segments.length === 3 && first === "keys" && second !== "" && segments[2] === "history" && options.history !== undefined) {
+      const key = second as string;
+      return { methods: "GET", serve: (request, context) => readHistory(request, key, context) };
     }
     if (segments.length === 1 && first === "usage" && config.endpoints.usageReport !== undefined) return { methods: "POST", serve: acceptReport };
     if (segments.length === 2 && first === "usage" && second !== "" && config.endpoints.usageRead !== undefined) {

@@ -197,7 +197,7 @@ Things to know:
   new tab.
 - **The same panel as the Extension.** Three tabs: **Translation** (the open
   key, its languages by name, a language picker, edited and empty cues, the
-  length count), **Page** (every translation the story holds, visible and
+  length count, and **History** when the website [serves it](#history)), **Page** (every translation the story holds, visible and
   not, with search, an Unsaved scope and the order; point at a row to find it,
   click it to edit it) and **Log** (the configuration, every opened key, every
   read and every save with what was sent and answered). A failure marks the
@@ -267,6 +267,45 @@ To have the panel count the translation against such a limit, name the field in
 shows `10 / 24 characters` as the Editor types and warns once it runs over;
 Save still works, and the server does not enforce it.
 
+### History
+
+The Core records nothing, so it keeps no history. If you keep one, hand
+`createHandler` a `history` hook and Editors can see it and restore from it:
+
+```ts
+const handler = createHandler({
+  config,
+  adapter,
+  authorize,
+  // Newest first, one page at a time, from wherever you keep it.
+  history: async (key, { locale, cursor }, context) => {
+    const rows = await revisions.page({ key, locale, before: cursor, limit: 20 });
+    return {
+      entries: rows.map((row) => ({ id: row.id, locale: row.locale, value: row.value, fields: row.fields, at: row.createdAt, by: row.author })),
+      next: rows.length === 20 ? String(rows.at(-1)!.id) : undefined,
+    };
+  },
+});
+```
+
+How you keep it is up to you: an append-only table written by your adapter's
+`saveValue` (with `context.identity` as the author), your database's own audit
+log, or git history of a messages file. Without the hook there is no history
+route, nothing is advertised, and every editing tool behaves as before.
+
+- An entry is `{ id, locale, value?, fields?, at, by? }`: the row as it was
+  after that change. Leave out a column you did not record. `at` may be a
+  `Date`, `id` a number, and `by` is `{ id, name? }`.
+- Entries are rebuilt from those members only, so a database row handed over
+  whole sends nothing else. An entry that does not fit is a `500` and
+  `onError` names it.
+- Reading history is a `read`, judged by your `authorize` like any other.
+- With the hook, the served configuration carries the `history` capability and
+  `endpoints.history`.
+- The panel loads history only when an Editor opens its **History** section.
+  **Restore** puts an entry's value and writable Fields into the draft; nothing
+  is written until the Editor saves, with the usual conflict check.
+
 ## The wire contract
 
 Relative to the mount point. A key is only ever the path segment after a prefix,
@@ -279,6 +318,7 @@ so a key named `config` or `usage` is still just a key.
 | PUT | `/keys/{key}` | write | One Locale's partial write; `{ ok: true }` |
 | POST | `/usage` | write | One page's sightings; `{ ok: true, count }` |
 | GET | `/usage/{key}` | read | Where a key is used, most recent first; `[]` when none |
+| GET | `/keys/{key}/history` | read | One page of the key's [history](#history), newest first: `{ entries, next? }`. Only with a `history` hook |
 
 A write is `{ locale, value?, fields?, expected? }`. With `expected` (what the
 sender loaded for each column it names) the write is *checked*: a column whose

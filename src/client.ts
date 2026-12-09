@@ -4,14 +4,14 @@
 import { resolveEndpoint } from "./endpoints.js";
 import { readHelpText, readSignInDescriptor, type SignInDescriptor } from "./sign-in.js";
 import { usageSignature } from "./usage.js";
-import type { ExpectedValues, FailureClass, LocaleSaveResult, SaveResult, Usage, UsageReport, ValuesEnvelope, WireRow } from "./wire.js";
+import { readHistoryEntry, type ExpectedValues, type FailureClass, type HistoryEntry, type HistoryQuery, type LocaleSaveResult, type SaveResult, type Usage, type UsageReport, type ValuesEnvelope, type WireRow } from "./wire.js";
 
 /** A request function with the shape of `fetch`. Injectable, so tests need no network. */
 export type RequestFn = (url: string, init?: RequestInit) => Promise<Response>;
 
 /** The parts of the served configuration the client reads. */
 export interface ClientConfig {
-  endpoints: { values: string; usageReport?: string | undefined; usageRead?: string | undefined };
+  endpoints: { values: string; usageReport?: string | undefined; usageRead?: string | undefined; history?: string | undefined };
   sourceLocale?: string | undefined;
 }
 
@@ -74,6 +74,18 @@ export interface ReadUsageResult {
   failure?: Failure;
 }
 
+/** The answer to {@link Client.readHistory}. */
+export interface ReadHistoryResult {
+  /** Newest first. An entry that does not fit the wire is left out. */
+  entries: HistoryEntry[];
+  /** Where the next, older page starts. Absent on the last page. */
+  next?: string;
+  error: boolean;
+  /** False when the website serves no history: the feature is off, which is not an error. */
+  configured: boolean;
+  failure?: Failure;
+}
+
 /** One Locale's write, with what the sender loaded for the columns it names. */
 export interface LocaleWrite {
   value?: string;
@@ -92,6 +104,8 @@ export interface Client {
   readValues(key: string, fallback?: { locale: string; value: string }): Promise<ReadValuesResult>;
   /** Reads where a key is used. With no usage-read endpoint no request is made. */
   readUsage(key: string): Promise<ReadUsageResult>;
+  /** Reads one page of a key's history. With no history endpoint no request is made. */
+  readHistory(key: string, query?: HistoryQuery): Promise<ReadHistoryResult>;
   /**
    * Sends one write per Locale and reports each. The overall result is ok only
    * when every Locale succeeded, and one Locale's failure never stops the
@@ -267,6 +281,27 @@ export function createClient(options: ClientOptions): Client {
     return { usages: [], error: true, configured: true, failure: { class: "unknown", status: sent.status, reason: "the response was not a list of usages" } };
   };
 
+  const readHistory: Client["readHistory"] = async (key, query = {}) => {
+    const template = options.getConfig()?.endpoints.history;
+    if (template === undefined) return { entries: [], error: false, configured: false };
+    let url = resolveEndpoint(template, key);
+    const search = new URLSearchParams();
+    if (query.locale !== undefined && query.locale !== "") search.set("locale", query.locale);
+    if (query.cursor !== undefined && query.cursor !== "") search.set("cursor", query.cursor);
+    if (search.size > 0) url += `${url.includes("?") ? "&" : "?"}${search.toString()}`;
+    const sent = await send(url, { method: "GET" });
+    if (!sent.ok) return { entries: [], error: true, configured: true, failure: sent.failure };
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(sent.body);
+    } catch {
+      parsed = undefined;
+    }
+    if (!isRecord(parsed) || !Array.isArray(parsed.entries)) return { entries: [], error: true, configured: true, failure: { class: "unknown", status: sent.status, reason: "the response was not a page of history" } };
+    const entries = parsed.entries.map(readHistoryEntry).filter((entry): entry is HistoryEntry => typeof entry !== "string");
+    return typeof parsed.next === "string" && parsed.next !== "" ? { entries, next: parsed.next, error: false, configured: true } : { entries, error: false, configured: true };
+  };
+
   const saveLocale = async (url: string, locale: string, write: LocaleWrite): Promise<LocaleSaveResult> => {
     const payload: Record<string, unknown> = { locale };
     if (write.value !== undefined) payload.value = write.value;
@@ -334,5 +369,5 @@ export function createClient(options: ClientOptions): Client {
     failed = undefined;
   };
 
-  return { readValues, readUsage, save, reportUsage, resetUsage };
+  return { readValues, readUsage, readHistory, save, reportUsage, resetUsage };
 }

@@ -13,7 +13,7 @@ export type { Highlighter, HighlighterConfig, HighlighterOptions, HighlightSetti
 export { closePicker, openPicker } from "./picker.js";
 export type { PickerChoice } from "./picker.js";
 export { DEFAULT_TIME_LIMIT_MS, USAGE_COOLDOWN_MS, createClient } from "./client.js";
-export type { Client, ClientConfig, ClientOptions, Failure, LocaleWrite, ReadUsageResult, ReadValuesResult, RequestFn, UsageOutcome } from "./client.js";
+export type { Client, ClientConfig, ClientOptions, Failure, LocaleWrite, ReadHistoryResult, ReadUsageResult, ReadValuesResult, RequestFn, UsageOutcome } from "./client.js";
 export { resolveLocale } from "./locale.js";
 export { HELP_TEXT_MAX_LENGTH, isHelpText, readHelpText, readSignInDescriptor } from "./sign-in.js";
 export type { SignInDescriptor } from "./sign-in.js";
@@ -26,7 +26,9 @@ export type {
   CanSave,
   CannotSaveReason,
   PanelConfig,
+  HistoryLoad,
   PanelDirty,
+  PanelHistory,
   PanelRow,
   PanelRows,
   PanelSelection,

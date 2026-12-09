@@ -547,6 +547,8 @@ export function createStorybookAddon(options: StorybookAddonOptions): StorybookA
       container,
       header: barActions,
       save,
+      // Asked only when the Editor opens History, and only if the website serves it.
+      history: (key, query) => client.readHistory(key, query),
       navigate: (url) => {
         // A stored address must be a web address, and it never replaces the workbench.
         if (isHttpUrl(url)) document.defaultView?.open(url, "_blank", "noopener");

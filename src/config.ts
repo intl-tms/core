@@ -8,7 +8,7 @@ import { KEY_PLACEHOLDER } from "./endpoints.js";
 export const PROTOCOL_VERSION = 1;
 
 /** What a server can do, as advertised in the served configuration. */
-export type Capability = "usage" | "conflicts" | "conflicts-atomic" | "batch-write" | "bulk-read" | "meta" | "delete" | "static-usage";
+export type Capability = "usage" | "conflicts" | "conflicts-atomic" | "batch-write" | "bulk-read" | "meta" | "delete" | "static-usage" | "history";
 
 /** One option of a Select Field. */
 export interface SelectOption<V extends string = string> {
@@ -115,7 +115,7 @@ export interface ResolvedConfig<L extends string = string, F extends readonly Fi
   locales: readonly L[];
   basePath?: string;
   sourceLocale?: L;
-  endpoints: { values: string; usageReport?: string; usageRead?: string };
+  endpoints: { values: string; usageReport?: string; usageRead?: string; history?: string };
   schema?: SchemaDef<F>;
   colors?: { highlight?: string; active?: string };
   scanAttributes?: readonly string[];

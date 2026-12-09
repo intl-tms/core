@@ -623,3 +623,40 @@ describe("storybook addon: the panel's sections and Settings", () => {
     expect(document.getElementById("p")!.hasAttribute("data-tms-hl-flash")).toBe(true);
   });
 });
+
+describe("storybook addon: history", () => {
+  function bootWithHistory() {
+    const adapter = createMemoryAdapter<typeof config>();
+    const history = vi.fn(async (key: string) => ({ entries: [{ id: "r1", locale: "da", value: `${key} før`, at: "2026-01-01T00:00:00.000Z", by: { id: "u-1", name: "Ada" } }] }));
+    const handler = createHandler({ config, adapter, authorize: () => true, onError: () => undefined, history });
+    const request = vi.fn((url: string, init?: RequestInit) => handler(new Request(url, init)));
+    addon = createStorybookAddon({ config: `${BASE}/config`, request, console: { error: errors } });
+    return { history, request };
+  }
+
+  it("a website that serves history gets a History section that loads when opened, and Restore fills the draft", async () => {
+    const { history } = bootWithHistory();
+    const p = story();
+    addon!.decorator(() => undefined, on({ locale: "da" }));
+    await until(() => host() !== null);
+    altClick(p);
+    await until(() => inPanel("history") !== null && !inPanel<HTMLDetailsElement>("history").hidden);
+    const section = inPanel<HTMLDetailsElement>("history");
+    const loadedBeforeOpening = history.mock.calls.length;
+    section.open = true;
+    section.dispatchEvent(new Event("toggle"));
+    await until(() => inPanel("history-restore") !== null);
+    inPanel<HTMLButtonElement>("history-restore").click();
+    expect([loadedBeforeOpening, history.mock.calls[0]?.[0], control("da").value]).toEqual([0, "greeting", "greeting før"]);
+  });
+
+  it("a website that serves no history gets no History section", async () => {
+    boot();
+    const p = story();
+    addon!.decorator(() => undefined, on({ locale: "da" }));
+    await until(() => host() !== null);
+    altClick(p);
+    await idle();
+    expect(inPanel<HTMLDetailsElement>("history").hidden).toBe(true);
+  });
+});

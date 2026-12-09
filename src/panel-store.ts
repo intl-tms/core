@@ -9,7 +9,7 @@
 import type { SchemaDef } from "./config.js";
 import { isSharedKey } from "./classification.js";
 import { buildChanges, changedColumns, PANEL_TEXT, requiredErrorsOf, tagErrorsOf, type PanelWrite } from "./panel-logic.js";
-import type { HiddenItem, KeyMeta, SaveResult, Usage, ValuesEnvelope } from "./wire.js";
+import type { HiddenItem, HistoryEntry, HistoryQuery, KeyMeta, SaveResult, Usage, ValuesEnvelope } from "./wire.js";
 import { conflictingColumns, fieldText } from "./wire.js";
 
 /** One Locale's row: the translation string plus one property per stored Field. */
@@ -36,6 +36,27 @@ export interface PanelConfig {
   locales?: readonly string[] | undefined;
   schema?: SchemaDef | undefined;
   sourceLocale?: string | undefined;
+  /** What the website serves. History is offered only when it includes `history`. */
+  capabilities?: readonly string[] | undefined;
+}
+
+/** A key's history as the panel holds it. */
+export interface PanelHistory {
+  /** Whether history can be shown: the website serves it and the Host can load it. */
+  available: boolean;
+  /** `idle` until it is asked for: history is never loaded just because a key opened. */
+  status: "idle" | "loading" | "loaded" | "error";
+  /** Newest first: every page loaded so far. */
+  entries: readonly HistoryEntry[];
+  /** Older entries can be loaded. */
+  more: boolean;
+}
+
+/** One page of history as the Host hands it to the store. */
+export interface HistoryLoad {
+  entries: readonly HistoryEntry[];
+  next?: string | undefined;
+  error?: boolean;
 }
 
 /** Which columns of which Locales differ from their baseline. */
@@ -62,6 +83,9 @@ export interface PanelState {
   usages: readonly Usage[];
   usagesLoading: boolean;
   usagesError: boolean;
+  /** What the website serves, from the configuration. */
+  capabilities: readonly string[];
+  history: PanelHistory;
   hidden: readonly HiddenItem[];
   status: PanelStatus;
   saving: boolean;
@@ -111,6 +135,12 @@ export interface PanelStoreOptions {
    * dependency: transport belongs to the Host.
    */
   persist?: (changes: Record<string, PanelWrite>) => Promise<PersistOutcome | undefined>;
+  /**
+   * Loads one page of a key's history. It resolves to the page, or to nothing
+   * (or rejects) when there was no answer. Without it the panel offers no
+   * history, whatever the website serves.
+   */
+  loadHistory?: (key: string, query: HistoryQuery) => Promise<HistoryLoad | undefined>;
 }
 
 /** The store. */
@@ -132,6 +162,16 @@ export interface PanelStore {
   save(): Promise<void>;
   /** Reverts the draft to the baseline and clears the status. */
   cancel(): void;
+  /** Loads the open key's history from the newest. Does nothing while a load is in flight or when history is not available. */
+  loadHistory(): void;
+  /** Loads the next, older page of the open key's history, when there is one. */
+  loadMoreHistory(): void;
+  /**
+   * Puts a history entry's columns into its Locale's draft: the value and the
+   * writable Fields the Schema declares. Nothing is saved; the Editor reviews
+   * it and saves, through the same checks as any edit, or cancels it.
+   */
+  restore(entryId: string): void;
 }
 
 const NO_STATUS: PanelStatus = { text: "", kind: "neutral" };
@@ -167,6 +207,11 @@ export function createPanelStore(options: PanelStoreOptions = {}): PanelStore {
     usages: readonly Usage[];
     usagesLoading: boolean;
     usagesError: boolean;
+    capabilities: readonly string[];
+    historyStatus: PanelHistory["status"];
+    historyEntries: readonly HistoryEntry[];
+    /** Where the next, older page starts. */
+    historyNext: string | undefined;
     hidden: readonly HiddenItem[];
     status: PanelStatus;
     saving: boolean;
@@ -189,6 +234,10 @@ export function createPanelStore(options: PanelStoreOptions = {}): PanelStore {
     usages: [],
     usagesLoading: false,
     usagesError: false,
+    capabilities: [],
+    historyStatus: "idle",
+    historyEntries: [],
+    historyNext: undefined,
     hidden: [],
     status: NO_STATUS,
     saving: false,
@@ -196,6 +245,8 @@ export function createPanelStore(options: PanelStoreOptions = {}): PanelStore {
     refused: {},
     stash: {},
   };
+  /** Counts history loads, so an answer to one that was superseded is dropped. */
+  let historyRequest = 0;
   let selectionCounter = 0;
   const listeners = new Set<() => void>();
 
@@ -237,8 +288,16 @@ export function createPanelStore(options: PanelStoreOptions = {}): PanelStore {
       const open = c.refused[locale]!.filter((column) => fieldText(c.draft[locale]?.[column]) !== fieldText(c.baseline[locale]?.[column]));
       if (open.length > 0) conflicts[locale] = open;
     }
+    const { historyStatus, historyEntries, historyNext, ...rest } = c;
+    const history: PanelHistory = {
+      available: options.loadHistory !== undefined && c.capabilities.includes("history"),
+      status: historyStatus,
+      entries: historyEntries,
+      more: historyNext !== undefined,
+    };
     return deepFreeze({
-      ...c,
+      ...rest,
+      history,
       rowOrder,
       dirty,
       title: c.selection === undefined ? "" : sourceMessage !== undefined && sourceMessage !== "" ? sourceMessage : c.selection.key,
@@ -289,6 +348,29 @@ export function createPanelStore(options: PanelStoreOptions = {}): PanelStore {
   };
 
   const setStatus = (text: string, kind: PanelStatus["kind"]): void => commit({ ...core, status: { text, kind } });
+
+  /** Asks for one page of the open key's history; `cursor` undefined starts from the newest. */
+  const requestHistory = (cursor: string | undefined): void => {
+    const selection = core.selection;
+    if (selection === undefined || !state.history.available || core.historyStatus === "loading") return;
+    const mine = ++historyRequest;
+    commit({ ...core, historyStatus: "loading", ...(cursor === undefined ? { historyEntries: [], historyNext: undefined } : {}) });
+    const settle = (load: HistoryLoad | undefined): void => {
+      if (mine !== historyRequest || core.selection?.id !== selection.id) return;
+      if (load === undefined || load.error === true || !Array.isArray(load.entries)) return commit({ ...core, historyStatus: "error" });
+      const shown = new Set(core.historyEntries.map((entry) => entry.id));
+      const added = clone(load.entries).filter((entry) => !shown.has(entry.id));
+      const next = typeof load.next === "string" && load.next !== "" ? load.next : undefined;
+      commit({ ...core, historyStatus: "loaded", historyEntries: [...core.historyEntries, ...added], historyNext: next });
+    };
+    let pending: Promise<HistoryLoad | undefined>;
+    try {
+      pending = options.loadHistory!(selection.key, cursor === undefined ? {} : { cursor });
+    } catch {
+      return settle(undefined);
+    }
+    void Promise.resolve(pending).then(settle, () => settle(undefined));
+  };
 
   const save = async (): Promise<void> => {
     const selection = core.selection;
@@ -346,6 +428,12 @@ export function createPanelStore(options: PanelStoreOptions = {}): PanelStore {
       }
     }
     commit({ ...core, baseline, draft, refused, saving: false, stored: [...stored], status: { text: tokens.join("  "), kind: allOk ? "success" : "error" } });
+    // What was stored is history now: history the Editor is looking at catches up.
+    if (core.historyStatus !== "idle" && sent.some((locale) => outcome.results[locale]?.ok === true)) {
+      historyRequest++;
+      commit({ ...core, historyStatus: "idle" });
+      requestHistory(undefined);
+    }
   };
 
   return {
@@ -354,13 +442,31 @@ export function createPanelStore(options: PanelStoreOptions = {}): PanelStore {
       if (core.selection === undefined) return;
       commit({ ...core, draft: clone(core.baseline), refused: {}, status: NO_STATUS });
     },
+    loadHistory() {
+      requestHistory(undefined);
+    },
+    loadMoreHistory() {
+      if (core.historyNext === undefined) return;
+      requestHistory(core.historyNext);
+    },
+    restore(entryId) {
+      if (core.selection === undefined) return;
+      const entry = core.historyEntries.find((candidate) => candidate.id === entryId);
+      if (entry === undefined || !state.rowOrder.includes(entry.locale)) return;
+      const writable = new Set((core.schema?.fields ?? []).filter((field) => field.type !== "readonly").map((field) => field.name));
+      const columns: Record<string, unknown> = {};
+      if (entry.value !== undefined) columns.value = entry.value;
+      for (const [name, column] of Object.entries(entry.fields ?? {})) if (writable.has(name)) columns[name] = column;
+      if (Object.keys(columns).length === 0) return;
+      commit({ ...core, draft: { ...core.draft, [entry.locale]: { ...core.draft[entry.locale], ...columns } }, status: { text: PANEL_TEXT.restored(entry.locale), kind: "neutral" } });
+    },
     getState: () => state,
     subscribe(listener) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
     setConfig(config) {
-      commit({ ...core, locales: clone(config.locales ?? []), schema: config.schema === undefined ? undefined : clone(config.schema), sourceLocale: config.sourceLocale });
+      commit({ ...core, locales: clone(config.locales ?? []), schema: config.schema === undefined ? undefined : clone(config.schema), sourceLocale: config.sourceLocale, capabilities: clone(config.capabilities ?? []) });
     },
     open(key, locale, onPageValue) {
       // Leaving a dirty key sets its draft aside; returning to it puts it back.
@@ -386,6 +492,9 @@ export function createPanelStore(options: PanelStoreOptions = {}): PanelStore {
         usages: [],
         usagesLoading: true,
         usagesError: false,
+        historyStatus: "idle",
+        historyEntries: [],
+        historyNext: undefined,
         status: NO_STATUS,
         saving: false,
         stored: restored?.stored ?? [],

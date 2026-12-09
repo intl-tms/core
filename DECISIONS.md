@@ -577,3 +577,50 @@ rule of building only those a milestone lists:
 - **A `session` member from an older website is dropped**, not read. The
   descriptor shipped only in 0.3.0, and the API may change between any two
   releases.
+
+## History (H)
+
+- **History is a hook on `createHandler`, never an adapter operation.** Like
+  `metadata`, the Core defines the shape and consumes it but owns no way to
+  produce it. The adapter's required surface stays four operations, and how a
+  Developer keeps history (an append-only table, the database's audit log, git)
+  is theirs. Without the hook there is no route, no capability and no endpoint:
+  off means off.
+- **One read route, `GET /keys/{key}/history`.** Three segments, so a key named
+  `history` is still just a key. The query is `locale` (validated against the
+  configured Locales, like a write's) and `cursor` (opaque, passed on as sent);
+  an empty value is no value. Reading history is the `read` operation.
+- **The handler serves `endpoints.history` itself**, absolute, from the
+  website's origin and the mount point, because it is the handler's route and
+  not a template a Developer could point elsewhere. `capabilities` gains
+  `history` beside `meta`.
+- **An entry is the row after a change, not a diff.** `{ id, locale, value?,
+  fields?, at, by? }`; a column the record does not hold is absent, so a record
+  of a partial write still works. `by` is `{ id, name? }`, the shape of
+  `context.identity`, so an adapter can store what it is handed.
+- **Entries are rebuilt from the wire's members only.** Handing a database row
+  over whole must not send an email beside an author's name. An entry that does
+  not fit throws, naming its index, and reaches `onError` as a 500: it is the
+  Developer's bug and should be loud. A `Date` and a numeric id are accepted
+  and converted, because that is what databases hand over. The client applies
+  the same rule (`readHistoryEntry`) and drops an entry that does not fit,
+  since it may be talking to a server that is not the Core's.
+- **Paged by an opaque cursor, newest first.** The page size is the
+  Developer's. The store drops an entry whose id it already shows, so a page
+  boundary that moved under a new save does not show a change twice.
+- **Loaded only when asked.** The store's history is `idle` when a key opens.
+  The built-in view loads it when the Editor opens the History disclosure, and
+  again for each key opened while it stays open. A save that stored something
+  reloads history that was showing; history never shown is never loaded.
+- **Restore fills the draft and saves nothing.** The entry's value and the
+  writable Fields the Schema declares go into that Locale's draft; Read-only
+  and undeclared Fields are ignored. The Editor saves through the usual checks
+  (required, tags, the Expected values of a checked write) or cancels. No
+  restore route exists, so nothing about writing changed. An entry for a Locale
+  the panel does not have cannot be restored. A Locale the Editor had hidden is
+  shown again, so the change is on screen.
+- **What the panel may claim.** An author is shown only when the website's
+  history names one; the panel never infers one. The Extension's rule that a
+  translation has no author is unchanged for the rows themselves.
+- **Not built:** the Extension's History section (it pins the published Core),
+  a `limit` query, filtering the list to the visible Locales, and a diff view.
