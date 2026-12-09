@@ -13,6 +13,7 @@ import type { Found } from "./scanner.js";
 import type { PanelWrite } from "./panel-logic.js";
 import type { PanelConfig } from "./panel-store.js";
 import { PANEL_CSS } from "./panel-style.js";
+import { localTheme, startTheme, type RunningTheme } from "./panel-theme.js";
 import { createPanelView, type PanelView } from "./panel-view.js";
 import { createSession } from "./session.js";
 import { isHttpUrl } from "./usage.js";
@@ -191,6 +192,8 @@ export function createStorybookAddon(options: StorybookAddonOptions): StorybookA
   const base: RequestFn = options.request ?? ((url, init) => fetch(url, init));
   /** Created with the first document, because it needs the workbench's window. */
   let signIn: WorkbenchSignIn | undefined;
+  /** The Editor's theme, kept in the workbench's local storage. Created with the first document, like the sign-in. */
+  let theme: RunningTheme | undefined;
   // Every request goes through the sign-in, which adds the token for the website and notices refusals.
   const request: RequestFn = (url, init) => (signIn?.request ?? base)(url, init);
   const source = typeof options.config === "string" ? options.config : undefined;
@@ -247,6 +250,7 @@ export function createStorybookAddon(options: StorybookAddonOptions): StorybookA
     getLocale: () => localeOf(context),
     onScan: (found) => {
       lastFound = found;
+      running?.view.setMarkers(found.map((item) => (item.kind === "attribute" ? { id: item.id, key: item.key, value: item.value, attribute: item.attribute } : { id: item.id, key: item.key, value: item.value })));
       readStored(found);
       showStored();
     },
@@ -518,7 +522,11 @@ export function createStorybookAddon(options: StorybookAddonOptions): StorybookA
     new MutationObserver(() => {
       toggle.textContent = host.hasAttribute("data-tms-collapsed") ? STORYBOOK_TEXT.expand : STORYBOOK_TEXT.collapse;
     }).observe(host, { attributes: true, attributeFilter: ["data-tms-collapsed"] });
-    bar.append(name, toggle);
+    // The panel puts its Settings button first in here, so the panel has one header and not two.
+    const barActions = document.createElement("div");
+    barActions.className = "bar-actions";
+    barActions.append(toggle);
+    bar.append(name, barActions);
 
     // The sign-in area is the Developer's to draw, or the addon's own line. It shows once the
     // website has said it offers signing in from a workbench.
@@ -537,13 +545,17 @@ export function createStorybookAddon(options: StorybookAddonOptions): StorybookA
 
     const view = createPanelView({
       container,
+      header: barActions,
       save,
       navigate: (url) => {
         // A stored address must be a web address, and it never replaces the workbench.
         if (isHttpUrl(url)) document.defaultView?.open(url, "_blank", "noopener");
       },
-      flash: (id) => session.flashHidden(id),
-      openHidden: (id) => session.openHidden(id),
+      // Every "Used on" address is a page of the website, so each says it opens a new tab.
+      site: () => document.defaultView?.location.origin,
+      flash: (id) => session.flashMarker(id),
+      openMarker: (id) => session.openMarker(id),
+      ...(theme === undefined ? {} : { theme }),
     });
     document.body.append(host);
     return { host, view, signInArea };
@@ -563,10 +575,24 @@ export function createStorybookAddon(options: StorybookAddonOptions): StorybookA
         },
       });
     }
+    if (theme === undefined && window !== null) {
+      // The device's preference where the workbench can say it; light where it cannot.
+      const media = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: dark)") : undefined;
+      // While no panel is mounted the theme is worn by nothing the story can see.
+      const nowhere = document.createElement("div");
+      theme = startTheme({
+        get root(): HTMLElement {
+          return running?.host ?? nowhere;
+        },
+        prefersDark: media ?? { matches: false, addEventListener: () => undefined },
+        ...localTheme(window),
+      });
+    }
     const mounted = mount(document);
     mounted.signInArea.hidden = signIn?.available() !== true;
     const current = { document, ...mounted, unmountSignIn: (): void => undefined };
     running = current;
+    theme?.apply();
     // The decorator runs while the workbench renders a story. A view library must not render
     // into another root in the middle of that, so the sign-in view is drawn just after.
     const ready = signIn;

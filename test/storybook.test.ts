@@ -15,6 +15,7 @@ const host = () => document.querySelector<HTMLElement>("[data-tms-panel]");
 const inPanel = <T extends Element = HTMLElement>(role: string) => host()!.shadowRoot!.querySelector<T>(`[data-role="${role}"]`)!;
 const rows = () => [...host()!.shadowRoot!.querySelectorAll<HTMLElement>('[data-role="row"]')];
 const control = (locale: string) => [...host()!.shadowRoot!.querySelectorAll<HTMLInputElement>('[data-role="control"]')].find((item) => item.dataset.locale === locale)!;
+const tab = (name: string) => [...host()!.shadowRoot!.querySelectorAll<HTMLElement>('[data-role="tab"]')].find((item) => item.dataset.tab === name)!;
 const altClick = (target: Element) => target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, altKey: true }));
 const until = async (condition: () => boolean) => {
   for (let i = 0; i < 400 && !condition(); i++) await new Promise((resolve) => setTimeout(resolve, 2));
@@ -94,11 +95,11 @@ describe("storybook addon: the decorator", () => {
     expect([p.hasAttribute("data-tms-hl"), host()?.shadowRoot === null, inPanel("placeholder").hidden]).toEqual([true, false, false]);
   });
 
-  it("the panel carries the diagnostics pane, with the configuration logged", () => {
+  it("the panel carries the Log, with the configuration logged", () => {
     const { addon } = boot();
     story();
     addon.decorator(() => undefined, on());
-    expect([inPanel("diagnostics").tagName, inPanel("log").textContent]).toEqual(["DETAILS", expect.stringContaining("config  languages: en, da; source: en; schema: no")]);
+    expect([tab("log").getAttribute("role"), inPanel("log").textContent]).toEqual(["tab", expect.stringContaining("config  languages: en, da; source: en; schema: no")]);
   });
 
   it("rendering more stories mounts no second panel", () => {
@@ -331,12 +332,12 @@ describe("storybook addon: a configuration given as an address", () => {
     expect([p.hasAttribute("data-tms-hl"), inPanel("notice").textContent, errors.mock.calls[0]?.[0]]).toEqual([true, expect.stringContaining("401"), expect.stringContaining("[intl-tms]")]);
   });
 
-  it("that cannot be loaded is in the panel's diagnostics too, with the pane opened", async () => {
+  it("that cannot be loaded is in the panel's Log too, with the Log tab marked", async () => {
     const { addon } = boot({ config: `${BASE}/config`, request: served({ error: "no" }, 401) });
     story();
     addon.decorator(() => undefined, on());
     await until(() => !inPanel("notice").hidden);
-    expect([inPanel("log").textContent, inPanel<HTMLDetailsElement>("diagnostics").open]).toEqual([expect.stringMatching(/config {2}FAILED\n[\s\S]*401/), true]);
+    expect([inPanel("log").textContent, tab("log").dataset.flagged]).toEqual([expect.stringMatching(/config {2}FAILED\n[\s\S]*401/), "true"]);
   });
 
   it("that is not a configuration is refused", async () => {
@@ -542,5 +543,83 @@ describe("storybook addon: values that were saved somewhere else", () => {
     p.textContent = encode("Hej", "greeting");
     await until(() => shown(p) !== "Hej");
     expect(shown(p)).toBe("Nyeste");
+  });
+});
+
+describe("storybook addon: the panel's sections and Settings", () => {
+  beforeEach(() => window.localStorage.clear());
+
+  const twoKeys = () => {
+    document.body.innerHTML = `<div id="storybook-root"><p id="p">${encode("Hej", "greeting")}</p><button id="b" aria-label="${encode("Luk", "close")}">x</button></div>`;
+  };
+  const pageItems = () => [...host()!.shadowRoot!.querySelectorAll<HTMLElement>('[data-role="page-item"]')];
+
+  it("the Settings button is in the panel's own bar, beside Hide", () => {
+    const { addon } = boot();
+    story();
+    addon.decorator(() => undefined, on());
+    const bar = host()!.shadowRoot!.querySelector("header")!;
+    expect([...bar.querySelectorAll("button")].map((button) => button.dataset.role)).toEqual(["settings-button", "collapse"]);
+  });
+
+  it("the panel draws no second header of its own", () => {
+    const { addon } = boot();
+    story();
+    addon.decorator(() => undefined, on());
+    expect(host()!.shadowRoot!.querySelectorAll("header")).toHaveLength(1);
+  });
+
+  it("the panel wears the device's theme until the Editor chooses one", () => {
+    const { addon } = boot();
+    story();
+    addon.decorator(() => undefined, on());
+    expect(host()!.getAttribute("data-tms-theme")).toBe("light");
+  });
+
+  it("the story's own document never wears the panel's theme", () => {
+    const { addon } = boot();
+    story();
+    addon.decorator(() => undefined, on());
+    addon.decorator(() => undefined, off);
+    expect(document.documentElement.hasAttribute("data-tms-theme")).toBe(false);
+  });
+
+  it("a theme chosen in Settings is applied, and kept for the next time the panel opens", async () => {
+    const { addon } = boot();
+    story();
+    addon.decorator(() => undefined, on());
+    [...host()!.shadowRoot!.querySelectorAll<HTMLInputElement>('[data-role="theme-radio"]')].find((radio) => radio.value === "dark")!.click();
+    expect(host()!.getAttribute("data-tms-theme")).toBe("dark");
+    addon.decorator(() => undefined, off);
+    addon.decorator(() => undefined, on());
+    await idle();
+    expect([host()!.getAttribute("data-tms-theme"), [...host()!.shadowRoot!.querySelectorAll<HTMLInputElement>('[data-role="theme-radio"]')].find((radio) => radio.checked)?.value]).toEqual(["dark", "dark"]);
+  });
+
+  it("the Page tab lists every translation the story holds, and counts them", () => {
+    const { addon } = boot();
+    twoKeys();
+    addon.decorator(() => undefined, on());
+    tab("page").click();
+    expect([pageItems().map((item) => item.dataset.key), inPanel("tab-count").textContent]).toEqual([["greeting", "close"], "2"]);
+  });
+
+  it("a row of the Page tab opens its translation, as a click in the story would", async () => {
+    const { addon } = boot();
+    twoKeys();
+    addon.decorator(() => undefined, on({ locale: "da" }));
+    tab("page").click();
+    pageItems()[0]!.click();
+    await until(() => rows().length > 0);
+    expect([inPanel("key").textContent, tab("translation").dataset.current]).toEqual(["greeting", "true"]);
+  });
+
+  it("pointing at a row of the Page tab finds it in the story", () => {
+    const { addon } = boot();
+    twoKeys();
+    addon.decorator(() => undefined, on());
+    tab("page").click();
+    pageItems()[0]!.dispatchEvent(new MouseEvent("mouseenter"));
+    expect(document.getElementById("p")!.hasAttribute("data-tms-hl-flash")).toBe(true);
   });
 });

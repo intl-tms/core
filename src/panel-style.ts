@@ -1,43 +1,147 @@
 // The stylesheet of the built-in panel. It is written for a shadow root: the
 // tokens live on the host, so nothing leaks into the page and the page's own
 // rules do not reach the panel.
+//
+// It is the Extension's stylesheet (extension/static/tokens.css and
+// panel.css) with :root read as the host, and the two must be changed
+// together. Anatomy and rules: the Extension's DESIGN.md.
 
 /**
  * The built-in panel's stylesheet, for a shadow root whose host is the panel's
  * frame. The host is docked to an edge of the viewport by its
- * `data-tms-placement` attribute (`right`, `left` or `bottom`) and reduced to
- * its header by `data-tms-collapsed`.
+ * `data-tms-placement` attribute (`right`, `left` or `bottom`), reduced to its
+ * bar by `data-tms-collapsed`, and dark when `data-tms-theme` is `dark`.
  */
 export const PANEL_CSS = `
 :host {
-  all: initial;
-  color-scheme: light dark;
-  /* The Extension's palette (extension/static/tokens.css): chalk, stone, coffee, walnut. */
+  color-scheme: light;
+
+  /* Ground: chalk and stone, warm rather than grey. */
   --surface: #fbf8f4;
   --surface-raised: #f5efe7;
   --surface-sunken: #ece4d8;
   --surface-inverse: #322828;
-  --border: #cfc3b4;
+
+  /* A hairline inside a group; the border a group itself carries. The second
+     is darker on purpose: a box around an input is an affordance and needs
+     3:1 against its ground (WCAG 1.4.11). */
+  --border: #e4dacd;
+  --border-input: #928575;
+
+  /* Text. --text-subtle is the lightest grey allowed on text, and holds 4.5:1
+     on every surface above, --surface-sunken included. */
   --text: #322828;
   --text-muted: #5c4f48;
+  /* A select's arrow, in --text-muted. */
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2216%22 height=%2216%22 viewBox=%220 0 16 16%22 fill=%22none%22 stroke=%22%235c4f48%22 stroke-width=%221.5%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22m4 6 4 4 4-4%22/%3E%3C/svg%3E");
+  --text-subtle: #6e6058;
   --text-inverse: #fbf8f4;
-  --accent: #7a5f45;
-  --accent-tint: #f1e8dc;
+
+  /* The one primary action. Coffee-black, not the accent. */
   --primary: #322828;
+  --primary-text: #fbf8f4;
+
+  /* The single accent, walnut: focus, the Locale on the page. */
+  --accent: #7a5f45;
+  --accent-strong: #4f3d2e;
+  --accent-tint: #f1e8dc;
+  --accent-ring: #e6d9c7;
+  --accent-border: #b59c82;
+
+  /* Only what stops a save. Rust, not signal red. */
   --danger: #b03a26;
-  --success: #3d6430;
-  --warning: #6f4f0f;
+  --danger-text: #8a2a1b;
+  --danger-tint: #f8e9e3;
+  --danger-border: #e2b2a5;
+
+  /* Only a Write conflict. Ochre. */
+  --warning: #a6761a;
+  --warning-text: #6f4f0f;
   --warning-tint: #f7efdc;
-  --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --warning-border: #e3cf98;
+
+  /* Only a finished save. Moss. */
+  --success: #4d7a3c;
+  --success-text: #3d6430;
+
+  --font-ui: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* The one serif: the product name and the text a key is about. Local faces only: the panel loads nothing. */
   --font-display: "Iowan Old Style", Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --size-base: 14px;
-  --size-small: 12px;
-  --size-smallest: 11px;
-  --control-height: 32px;
-  --radius-control: 4px;
-  --radius-row: 6px;
 
+  --size-value: 14px;
+  --size-base: 13px;
+  --size-field: 12px;
+  --size-small: 11px;
+  --size-caption: 10px;
+
+  --control-height: 32px;
+  --height-value: 38px;
+  --height-field: 32px;
+  --height-readonly: 28px;
+  --label-addon: 86px;
+
+  --radius-group: 6px;
+  --radius-control: 4px;
+  --radius-pill: 999px;
+
+  --gutter: 14px;
+  --ring: 3px;
+
+  /* The only shadow in the panel: what the language picker floats on. */
+  --shadow-popover: 0 8px 24px rgb(50 40 40 / 0.16);
+}
+
+/* The Editor's theme, resolved by script to "light" or "dark" (panel-theme.ts):
+   "Device" follows prefers-color-scheme there, so there is one dark block here. */
+:host([data-tms-theme="dark"]) {
+  color-scheme: dark;
+
+  /* Coffee, not black: the dark theme keeps the light one's warmth. */
+  --surface: #1e1a18;
+  --surface-raised: #26211f;
+  --surface-sunken: #2f2926;
+  --surface-inverse: #141110;
+
+  --border: #3b3330;
+  --border-input: #7d7069;
+
+  --text: #f2ebe3;
+  --text-muted: #cbbfb4;
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2216%22 height=%2216%22 viewBox=%220 0 16 16%22 fill=%22none%22 stroke=%22%23cbbfb4%22 stroke-width=%221.5%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22m4 6 4 4 4-4%22/%3E%3C/svg%3E");
+  --text-subtle: #a8998d;
+  --text-inverse: #322828;
+
+  /* Inverted with the ground: the primary action stays the highest contrast thing on screen. */
+  --primary: #f2ebe3;
+  --primary-text: #322828;
+
+  /* Oak, lighter than walnut so it reads on coffee. */
+  --accent: #c8a582;
+  --accent-strong: #e3cbb0;
+  --accent-tint: #3a2f26;
+  --accent-ring: #4a3c30;
+  --accent-border: #9c8064;
+
+  --danger: #e98a76;
+  --danger-text: #f2b3a4;
+  --danger-tint: #3a1c16;
+  --danger-border: #7a3a2c;
+
+  --warning: #e0b453;
+  --warning-text: #f0d38f;
+  --warning-tint: #382c12;
+  --warning-border: #6b5418;
+
+  --success: #8fbf78;
+  --success-text: #aed69a;
+
+  --shadow-popover: 0 10px 28px rgb(0 0 0 / 0.5);
+}
+
+/* The panel's frame: the shadow root's host, docked to an edge of the preview. */
+:host {
+  all: initial;
   position: fixed;
   z-index: 2147483000;
   display: flex;
@@ -46,210 +150,1310 @@ export const PANEL_CSS = `
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
-  font: var(--size-base) / 1.4 var(--font-ui);
+  font: var(--size-base) / 1.45 var(--font-ui);
   box-shadow: 0 4px 24px rgb(50 40 40 / 0.18);
-}
-
-@media (prefers-color-scheme: dark) {
-  :host {
-    /* Coffee, not black, with oak as the accent so it reads on the darker ground. */
-    --surface: #1e1a18;
-    --surface-raised: #26211f;
-    --surface-sunken: #2f2926;
-    --surface-inverse: #141110;
-    --border: #4f4540;
-    --text: #f2ebe3;
-    --text-muted: #cbbfb4;
-    --accent: #c8a582;
-    --accent-tint: #3a2f26;
-    --primary: #6b5340;
-    --danger: #e98a76;
-    --success: #8fbf78;
-    --warning: #e0b453;
-    --warning-tint: #382c12;
-  }
 }
 
 :host([data-tms-placement="right"]) { top: 0; right: 0; bottom: 0; width: min(360px, 100vw); border-width: 0 0 0 1px; }
 :host([data-tms-placement="left"]) { top: 0; left: 0; bottom: 0; width: min(360px, 100vw); border-width: 0 1px 0 0; }
 :host([data-tms-placement="bottom"]) { left: 0; right: 0; bottom: 0; height: min(45vh, 420px); border-width: 1px 0 0 0; }
 
-:host([data-tms-collapsed]) { top: auto; left: auto; right: 0; bottom: 0; width: auto; height: auto; border-width: 1px 0 0 1px; border-top-left-radius: var(--radius-row); }
-:host([data-tms-collapsed]) .panel { display: none; }
+:host([data-tms-collapsed]) { top: auto; left: auto; right: 0; bottom: 0; width: auto; height: auto; border-width: 1px 0 0 1px; border-top-left-radius: var(--radius-group); }
+:host([data-tms-collapsed]) .panel,
+:host([data-tms-collapsed]) .sign-in,
+:host([data-tms-collapsed]) [data-role="settings-button"] { display: none; }
 
+/* What the view renders into: the sections scroll on their own, the bar and the tabs stay put. */
+.panel { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+
+/* The addon's bar: the name on the left; the Editor's Settings and Hide in the corner. */
 .bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 6px 6px 6px 12px;
+  gap: 8px;
+  padding: 8px 8px 8px var(--gutter);
   border-bottom: 1px solid var(--border);
 }
 :host([data-tms-collapsed]) .bar { border-bottom: 0; }
-.bar h1 { font-family: var(--font-display); font-size: 15px; font-weight: 600; }
-.bar button { height: 26px; padding: 0 8px; font-size: var(--size-small); }
+.bar h1 { font-family: var(--font-display); font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+.bar-actions { display: flex; align-items: center; gap: 4px; }
+.bar [data-role="collapse"] { height: 28px; padding: 0 10px; font-size: var(--size-small); }
 
-.panel { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
-
-.sign-in { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: var(--size-small); }
-.sign-in[hidden], :host([data-tms-collapsed]) .sign-in { display: none; }
+/* The sign-in line, between the bar and the tabs. */
+.sign-in { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px var(--gutter); border-bottom: 1px solid var(--border); font-size: var(--size-small); }
+.sign-in[hidden] { display: none; }
 .sign-in > p { flex: 1 1 100%; overflow-wrap: anywhere; }
 .sign-in-help { color: var(--text-muted); }
 .sign-in-help[hidden] { display: none; }
 
-h1, h2, h3, p, ul { margin: 0; }
-ul { padding: 0; list-style: none; }
-
-.editor { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; }
-.placeholder { color: var(--text-muted); }
-
+/* What an Editor must know whichever section is on screen. */
 .notice {
-  margin: 0 0 10px;
+  margin: 8px var(--gutter) 0;
   padding: 6px 8px;
   border-left: 3px solid var(--warning);
   background: var(--warning-tint);
-  color: var(--warning);
+  color: var(--warning-text);
   font-size: var(--size-small);
   overflow-wrap: anywhere;
 }
 
-[data-role="title"] { font-family: var(--font-display); font-size: 18px; font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; }
-code, .status { font-family: var(--font-mono); }
+h1,
+h2,
+h3,
+p,
+ul {
+  margin: 0;
+}
 
-.key-chip, .key-small { display: inline-block; max-width: 100%; overflow-wrap: anywhere; font-size: var(--size-small); }
-.key-chip { padding: 2px 6px; border-radius: var(--radius-control); background: var(--surface-sunken); }
-.key-small { color: var(--text-muted); font-size: var(--size-smallest); }
+ul {
+  padding: 0;
+  list-style: none;
+}
 
-.shared { margin-top: 6px; font-size: var(--size-small); color: var(--text-muted); }
-[data-role="shared-badge"] {
-  padding: 1px 6px;
-  border: 1px solid var(--warning);
+/* ------------------------------------------------------------------ */
+/* The key                                                             */
+/* ------------------------------------------------------------------ */
+
+/* The product on the left; the Editor's own settings in the corner, apart from the work. */
+.panel-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 10px var(--gutter);
+  border-bottom: 1px solid var(--border);
+}
+
+.panel-brand {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.panel-header h1 {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+/* A ghost button: no box until pointed at, so the header stays one quiet line. */
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
   border-radius: var(--radius-control);
-  background: var(--warning-tint);
-  color: var(--warning);
+  background: none;
+  color: var(--text-muted);
+}
+
+.icon-button:hover {
+  background: var(--surface-sunken);
+  color: var(--text);
+}
+
+.icon-button[data-current="true"] {
+  border-color: var(--border);
+  background: var(--surface-sunken);
+  color: var(--text);
+}
+
+.icon-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* ------------------------------------------------------------------ */
+/* The tab bar                                                         */
+/* ------------------------------------------------------------------ */
+
+.tabs {
+  display: flex;
+  align-items: stretch;
+  flex: 0 0 auto;
+  height: 42px;
+  padding: 0 8px;
+  gap: 2px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 10px;
+  border: 0;
+  /* The current tab is underlined, so switching moves nothing else. */
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--text-muted);
+  font-size: var(--size-base);
+  font-weight: 400;
+}
+
+.tab:hover {
+  color: var(--text);
+}
+
+.tab[data-current="true"] {
+  border-bottom-color: var(--primary);
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* How many translations the page holds. Filled in on the current tab, quiet beside an inactive one. */
+.tab-count {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-size: var(--size-caption);
+  font-weight: 500;
+}
+
+.tab[data-current="true"] .tab-count {
+  background: var(--primary);
+  color: var(--primary-text);
+}
+
+/* Something failed while another section was on screen. */
+.tab[data-flagged="true"]::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--danger);
+}
+
+.editor {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 13px var(--gutter) var(--gutter);
+}
+
+.placeholder {
+  color: var(--text-muted);
+}
+
+/* The source message, when the key has one: an Editor should read words, not a hash. */
+[data-role="title"] {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+code,
+.status,
+[data-role="log"] {
+  font-family: var(--font-mono);
+}
+
+/* The key, and what is true of the key, on one wrapping line. */
+.key-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+.key-chip,
+.key-small {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: var(--size-small);
+}
+
+/* The key alone, when there is no source message to head the panel. */
+.key-chip {
+  padding: 2px 6px;
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+}
+
+.key-small {
+  color: var(--text-subtle);
+}
+
+[data-role="shared-badge"] {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-pill);
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+  font-size: var(--size-caption);
+  font-weight: 500;
+}
+
+/*
+ * A quiet aside under the key: the Shared notice, and the Developer's note for
+ * translators. Set off by a rule rather than a box, because neither is a thing
+ * to act on.
+ */
+.aside {
+  margin: 8px 0 0;
+  padding-left: 8px;
+  border-left: 2px solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--size-small);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------------ */
+/* Section heading and toolbar                                         */
+/* ------------------------------------------------------------------ */
+
+.section {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+[data-role="locale-count"] {
+  color: var(--text-muted);
+  font-size: var(--size-small);
+}
+
+/* Search takes its own row; the Schema's filters share the next one. */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 8px;
+}
+
+/* Search takes a row of its own, at the group's radius: it is a group of one. */
+.toolbar [data-role="search"] {
+  flex: 1 1 100%;
+  border-radius: var(--radius-group);
+}
+
+/* A filter is its Field's label and its options, grouped like a Field's row. */
+.filter {
+  display: flex;
+  align-items: stretch;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: var(--control-height);
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-group);
+  overflow: hidden;
+}
+
+[data-role="filter-label"] {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  border-right: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  font-size: var(--size-small);
+  white-space: nowrap;
+}
+
+.filter select {
+  width: auto;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  font-size: var(--size-field);
+}
+
+/* ------------------------------------------------------------------ */
+/* One Locale: a label line, then one group                            */
+/* ------------------------------------------------------------------ */
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gutter);
+  margin-top: 12px;
+}
+
+.row-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+[data-role="language"] {
+  font-size: var(--size-base);
   font-weight: 600;
 }
 
-.toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.toolbar input { flex: 1 1 120px; }
-.toolbar select { flex: 0 1 auto; width: auto; }
+[data-role="locale"] {
+  font-size: var(--size-caption);
+  color: var(--text-subtle);
+}
 
-.rows { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
-.row { padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-row); background: var(--surface-raised); }
-.row[data-current="true"] { border-color: var(--accent); background: var(--accent-tint); }
-.row-head { display: flex; align-items: baseline; gap: 6px; margin-bottom: 6px; }
+[data-role="current-cue"],
+[data-role="source-cue"] {
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  font-size: var(--size-caption);
+  font-weight: 500;
+}
 
-[data-role="locale"] { padding: 1px 6px; border-radius: var(--radius-control); background: var(--surface-sunken); font-size: var(--size-small); }
-.row[data-current="true"] [data-role="locale"] { background: var(--accent); color: var(--surface); }
-[data-role="current-cue"] { color: var(--text-muted); font-size: var(--size-smallest); }
+[data-role="current-cue"] {
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+}
 
-input, select, textarea {
+[data-role="source-cue"] {
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+}
+
+/* Pushed to the end of the label line. Only one of the two is ever shown. */
+[data-role="empty-cue"],
+[data-role="dirty-cue"] {
+  margin-left: auto;
+  font-size: var(--size-caption);
+}
+
+[data-role="empty-cue"] {
+  color: var(--text-subtle);
+}
+
+[data-role="dirty-cue"] {
+  color: var(--accent-strong);
+  font-weight: 500;
+}
+
+/*
+ * The group is the Locale's one border and one focus ring. Every control
+ * inside it is bare, so the group's border reads as the input's border — which
+ * is also the 3:1 non-text contrast an input owes (WCAG 1.4.11).
+ */
+.group {
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-group);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.group:focus-within,
+.row[data-current="true"] .group {
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 var(--ring) var(--accent-ring);
+}
+
+/* The translation: the only thing in the panel at reading size. */
+.group > [data-role="control"] {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  height: var(--height-value);
+  padding: 0 10px;
+  border: 0;
+  background-color: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--size-value);
+}
+
+.group > textarea[data-role="control"] {
+  height: auto;
+  padding: 9px 10px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+/* ------------------------------------------------------------------ */
+/* A Schema's Fields, inside the same border                           */
+/* ------------------------------------------------------------------ */
+
+.field {
+  display: flex;
+  align-items: stretch;
+  min-height: var(--height-field);
+  border-top: 1px solid var(--border);
+}
+
+/*
+ * The label addon. Its text never wraps: a Field label broken across two lines
+ * makes the row taller than the control beside it and reads as a fault. A long
+ * label is clipped instead, and the control's accessible name carries it whole.
+ */
+[data-role="field-label"] {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 var(--label-addon);
+  box-sizing: border-box;
+  padding: 0 9px;
+  border-right: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  font-size: var(--size-small);
+  white-space: nowrap;
+}
+
+[data-role="field-label-text"] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-role="required-mark"] {
+  flex: 0 0 auto;
+  color: var(--danger-text);
+}
+
+.field > [data-role="control"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--height-field);
+  padding: 0 9px;
+  border: 0;
+  background-color: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--size-field);
+}
+
+/* Room on the right for the drawn arrow. */
+.field > select[data-role="control"] {
+  padding-right: 28px;
+}
+
+.field[data-type="textarea"] [data-role="field-label"] {
+  align-items: flex-start;
+  padding-top: 8px;
+}
+
+.field > textarea[data-role="control"] {
+  height: auto;
+  padding: 7px 9px;
+  line-height: 1.4;
+  resize: vertical;
+}
+
+/* A Read-only Field is never written, so it gets text on a tinted row, not an input. */
+.field[data-type="readonly"] {
+  min-height: var(--height-readonly);
+  background: var(--surface-raised);
+}
+
+/* Darker than its label: it is a value, even though it is not an input. */
+.field[data-type="readonly"] [data-role="readonly"] {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 9px;
+  color: var(--text);
+  font-size: var(--size-small);
+  overflow-wrap: anywhere;
+}
+
+/*
+ * Notes are full-width strips under the control they belong to, inside the
+ * group. Colour is spent by cause: what blocks a save, and a Write conflict.
+ */
+.note {
+  padding: 5px 10px;
+  border-top: 1px solid var(--border);
+  font-size: var(--size-small);
+  overflow-wrap: anywhere;
+}
+
+[data-role="tag-error"].note,
+[data-role="required"].note {
+  border-top-color: var(--danger-border);
+  background: var(--danger-tint);
+  color: var(--danger-text);
+}
+
+[data-role="conflict"].note {
+  border-top-color: var(--warning-border);
+  background: var(--warning-tint);
+  color: var(--warning-text);
+}
+
+/*
+ * The length count sits right under the translation it counts, quiet until the
+ * text runs over. Over is a warning, not an error: Save still works, because a
+ * string can rightly run long in one language and the Editor decides.
+ */
+.length {
+  margin: 0;
+  padding: 3px 10px 4px;
+  background: var(--surface);
+  color: var(--text-subtle);
+  font-size: var(--size-small);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.length[data-over="true"] {
+  border-top: 1px solid var(--warning-border);
+  background: var(--warning-tint);
+  color: var(--warning-text);
+}
+
+/* ------------------------------------------------------------------ */
+/* Controls outside a group                                            */
+/* ------------------------------------------------------------------ */
+
+input,
+select,
+textarea {
   width: 100%;
   box-sizing: border-box;
   padding: 0 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-input);
   border-radius: var(--radius-control);
   background: var(--surface);
   color: var(--text);
   font: inherit;
 }
-input, select { height: var(--control-height); }
-textarea { padding: 6px 8px; resize: vertical; }
-[aria-invalid="true"] { border-color: var(--danger); }
 
-button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+input,
+select {
+  height: var(--control-height);
+}
+
+/*
+ * Chrome's own arrow sits flush with the right edge. Draw one instead, the
+ * same inset as the text, so a select reads like the other controls.
+ */
+select {
+  appearance: none;
+  padding-right: 28px;
+  background-image: var(--chevron);
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 16px 16px;
+}
+
+textarea {
+  padding: 6px 8px;
+  resize: vertical;
+}
+
+[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+/*
+ * The group carries the ring, so a control inside it marks itself with an
+ * inset outline: with several controls in one group the ring alone would not
+ * say which one has focus.
+ */
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[data-role="log"]:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
-.field { margin-top: 6px; }
-.field label { display: block; margin-bottom: 2px; color: var(--text-muted); font-size: var(--size-small); }
-
-[data-role="readonly"] {
-  min-height: 1.4em;
-  padding: 4px 8px;
-  border-radius: var(--radius-control);
-  background: var(--surface-sunken);
-  font-size: var(--size-small);
-  overflow-wrap: anywhere;
+.group :is(input, select, textarea):focus-visible {
+  outline-offset: -2px;
 }
 
-.error, .hint { margin-top: 4px; color: var(--danger); font-size: var(--size-small); }
-.conflict {
-  margin-top: 4px;
-  padding: 4px 8px;
-  border-left: 3px solid var(--warning);
-  background: var(--warning-tint);
-  color: var(--warning);
+.hint {
+  margin-top: 6px;
+  color: var(--danger-text);
   font-size: var(--size-small);
-  overflow-wrap: anywhere;
 }
 
-.actions { display: flex; gap: 8px; margin-top: 12px; }
+.actions {
+  display: flex;
+  gap: 8px;
+  margin-top: var(--gutter);
+}
 
 button {
   height: var(--control-height);
   padding: 0 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-input);
   border-radius: var(--radius-control);
-  background: var(--surface-raised);
-  color: var(--text);
+  background: var(--surface);
+  color: var(--text-muted);
   font: inherit;
+  font-weight: 500;
   cursor: pointer;
 }
-button.primary { border-color: var(--primary); background: var(--primary); color: var(--text-inverse); font-weight: 600; }
-button:disabled { opacity: 0.55; cursor: not-allowed; }
 
-.status { min-height: 1.4em; margin-top: 8px; font-size: var(--size-small); overflow-wrap: anywhere; }
-.status[data-kind="success"] { color: var(--success); }
-.status[data-kind="error"] { color: var(--danger); }
+/* The one primary action on the surface: near-black, not the accent. */
+button.primary {
+  flex: 1 1 auto;
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-text);
+}
 
-h3 { margin-bottom: 4px; color: var(--text-muted); font-size: var(--size-small); font-weight: 600; }
+button:disabled {
+  border-color: var(--border);
+  background: var(--surface-sunken);
+  color: var(--text-subtle);
+  cursor: not-allowed;
+}
 
-.used-on { margin-top: 14px; }
-.used-on ul { max-height: 160px; overflow-y: auto; }
-[data-role="used-on-state"] { color: var(--text-muted); font-size: var(--size-small); }
+.status {
+  min-height: 1.45em;
+  margin-top: 7px;
+  font-family: var(--font-ui);
+  font-size: var(--size-small);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
 
-[data-role="usage"], [data-role="hidden-item"] {
+.status[data-kind="success"] {
+  color: var(--success-text);
+}
+
+.status[data-kind="error"] {
+  color: var(--danger-text);
+}
+
+/* ------------------------------------------------------------------ */
+/* Used on, Hidden, Diagnostics                                        */
+/* ------------------------------------------------------------------ */
+
+h3 {
+  color: var(--text-muted);
+  font-size: var(--size-small);
+  font-weight: 600;
+}
+
+.used-on {
+  margin-top: 18px;
+}
+
+.used-on h3 {
+  margin-bottom: 4px;
+}
+
+.used-on ul {
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+[data-role="used-on-state"] {
+  color: var(--text-subtle);
+  font-size: var(--size-small);
+}
+
+[data-role="usage"],
+[data-role="hidden-item"] {
   display: block;
   width: 100%;
   height: auto;
   min-height: 28px;
   padding: 4px 6px;
   border: 0;
+  border-radius: var(--radius-control);
   background: none;
+  font-weight: 400;
   text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-[data-role="usage"]:hover, [data-role="hidden-item"]:hover { background: var(--surface-raised); }
-[data-role="usage-path"] { color: var(--accent); text-decoration: underline; }
-[data-role="usage-count"], [data-role="usage-time"], [data-role="hidden-key"] { color: var(--text-muted); font-size: var(--size-smallest); }
 
-.hidden-list { padding: 8px 12px; border-top: 1px solid var(--border); }
-.hidden-list ul { max-height: 160px; overflow-y: auto; }
-[data-role="hidden-attribute"] { padding: 0 4px; border-radius: var(--radius-control); background: var(--surface-sunken); font-size: var(--size-smallest); }
+[data-role="usage"]:hover,
+[data-role="hidden-item"]:hover {
+  background: var(--surface-raised);
+}
 
-.diagnostics { border-top: 1px solid var(--border); padding: 6px 12px; }
-.diagnostics summary { color: var(--text-muted); font-size: var(--size-small); cursor: pointer; }
-.log-actions { display: flex; gap: 6px; margin: 6px 0; }
-.log-actions button { height: 26px; font-size: var(--size-small); }
+[data-role="usage-path"] {
+  color: var(--accent-strong);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+[data-role="usage-count"],
+[data-role="usage-time"],
+[data-role="usage-new-tab"],
+[data-role="hidden-key"] {
+  color: var(--text-subtle);
+  font-size: var(--size-caption);
+}
+
+/* ------------------------------------------------------------------ */
+/* The Page list                                                       */
+/* ------------------------------------------------------------------ */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+/* The address being edited, and what of it is unsaved. */
+.page-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  padding: 12px var(--gutter) 10px;
+}
+
+.page-url {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--size-small);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-unsaved {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-pill);
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+  font-size: var(--size-caption);
+  font-weight: 500;
+}
+
+.page-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 0 var(--gutter) 10px;
+}
+
+/* Two counts of what is already on screen, as one segmented control. */
+.page-scopes {
+  display: flex;
+  align-items: stretch;
+  height: 28px;
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--radius-group);
+  background: var(--surface-sunken);
+}
+
+.page-scope {
+  flex: 1 1 auto;
+  height: auto;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text-muted);
+  font-size: var(--size-small);
+  font-weight: 400;
+}
+
+.page-scope[data-current="true"] {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* One group: a box to type in, and the order as its trailing addon. */
+.page-find {
+  display: flex;
+  align-items: stretch;
+  height: var(--control-height);
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-group);
+  overflow: hidden;
+}
+
+.page-find:focus-within {
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 var(--ring) var(--accent-ring);
+}
+
+.page-find [data-role="page-search"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.page-sort {
+  width: auto;
+  height: 100%;
+  border: 0;
+  border-left: 1px solid var(--border);
+  border-radius: 0;
+  background-color: var(--surface-raised);
+  color: var(--text-muted);
+  font-size: var(--size-field);
+}
+
+.page-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* A group heading, with the rule that separates it from the rows above. */
+.page-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px var(--gutter) 4px;
+}
+
+[data-role="page-group-name"] {
+  color: var(--text-muted);
+  font-size: var(--size-small);
+  font-weight: 600;
+}
+
+[data-role="page-group-count"] {
+  color: var(--text-subtle);
+  font-size: var(--size-caption);
+}
+
+/* The rule that carries the heading across to the edge. */
+.page-group::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--surface-sunken);
+}
+
+.page-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  height: auto;
+  padding: 8px var(--gutter);
+  border: 0;
+  /* The open key's row is marked on its edge, so the text keeps its place. */
+  border-left: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  font-weight: 400;
+  text-align: left;
+}
+
+.page-item:hover {
+  background: var(--surface-raised);
+}
+
+.page-item[data-current="true"] {
+  border-left-color: var(--accent);
+  background: var(--accent-tint);
+}
+
+.page-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+[data-role="page-text"],
+[data-role="page-key"] {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-role="page-text"] {
+  font-size: var(--size-base);
+}
+
+.page-item[data-current="true"] [data-role="page-text"] {
+  font-weight: 500;
+}
+
+[data-role="page-key"] {
+  margin-top: 2px;
+  color: var(--text-subtle);
+  font-size: var(--size-caption);
+}
+
+.page-item[data-current="true"] [data-role="page-key"] {
+  color: var(--accent-strong);
+}
+
+.page-marks {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  padding-top: 2px;
+}
+
+[data-role="page-shared"] {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 5px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--accent-strong);
+  font-size: var(--size-caption);
+  font-weight: 500;
+}
+
+[data-role="page-attribute"] {
+  padding: 0 4px;
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--size-caption);
+}
+
+/* Unsaved edits on this key. The one dot in the panel, so it needs no legend beyond the footer's. */
+.page-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+}
+
+[data-role="page-state"] {
+  padding: 8px var(--gutter);
+  color: var(--text-muted);
+  font-size: var(--size-small);
+}
+
+/* What the two marks mean, where they are being read. */
+.page-foot {
+  flex: 0 0 auto;
+  padding: 9px var(--gutter) 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  font-size: var(--size-small);
+  line-height: 1.5;
+}
+
+/* ------------------------------------------------------------------ */
+/* The Log                                                             */
+/* ------------------------------------------------------------------ */
+
+.log-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 10px var(--gutter) var(--gutter);
+}
+
+.log-actions {
+  display: flex;
+  gap: 6px;
+  flex: 0 0 auto;
+  margin: 0 0 8px;
+}
+
+.log-actions button {
+  height: 26px;
+  font-size: var(--size-small);
+}
+
 [data-role="log"] {
-  max-height: 200px;
+  flex: 1;
+  min-height: 0;
   margin: 0;
   padding: 8px;
   overflow: auto;
   border-radius: var(--radius-control);
   background: var(--surface-inverse);
   color: var(--text-inverse);
-  font-family: var(--font-mono);
-  font-size: var(--size-smallest);
+  font-size: var(--size-caption);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
 }
-summary:focus-visible, [data-role="log"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* The log is already the darkest thing on a light panel; on a dark one it reads inverted. */
+:host([data-tms-theme="dark"]) [data-role="log"] {
+  color: var(--text);
+}
+
+/* ------------------------------------------------------------------ */
+/* Settings                                                            */
+/* ------------------------------------------------------------------ */
+
+.settings-pane {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px var(--gutter) var(--gutter);
+}
+
+.settings-title {
+  margin-bottom: 14px;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.setting {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.setting-label {
+  margin: 0 0 6px;
+  padding: 0;
+  color: var(--text);
+  font-size: var(--size-field);
+  font-weight: 500;
+}
+
+.setting-hint {
+  margin-top: 6px;
+  color: var(--text-subtle);
+  font-size: var(--size-small);
+}
+
+/* Radio buttons drawn as one segmented control, like the Page list's scopes. */
+.segmented {
+  display: flex;
+  align-items: stretch;
+  height: var(--control-height);
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--radius-group);
+  background: var(--surface-sunken);
+}
+
+.segment {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-control);
+  color: var(--text-muted);
+  font-size: var(--size-small);
+  cursor: pointer;
+}
+
+.segment:hover {
+  color: var(--text);
+}
+
+/* The radio stays in the page for the keyboard and assistive technology; the label is what is drawn. */
+.segment input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.segment:has(input:checked) {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.segment:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.editing-as {
+  margin: 2px 0 0;
+  color: var(--text-subtle);
+  font-size: var(--size-small);
+  overflow-wrap: anywhere;
+}
+
+/* The running build, beside the product name. Dim on purpose: it is for telling
+   a stale panel from a fresh one, not for reading. */
+[data-role="version"] {
+  margin-left: 6px;
+  color: var(--text-subtle);
+  font-family: var(--font-mono);
+  font-size: var(--size-caption);
+  font-weight: 400;
+}
+
+/* ------------------------------------------------------------------ */
+/* Which Locales are shown                                             */
+/* ------------------------------------------------------------------ */
+
+/*
+ * A native disclosure, so Enter, Space and Escape work and nothing has to be
+ * positioned in script. The body overlays the rows beneath it rather than
+ * pushing them down, which would move the translation an Editor is reading.
+ */
+.picker {
+  position: relative;
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.picker-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--control-height);
+  box-sizing: border-box;
+  padding: 0 9px;
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-group);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--size-field);
+  font-weight: 500;
+  cursor: pointer;
+  list-style: none;
+}
+
+.picker-trigger::-webkit-details-marker {
+  display: none;
+}
+
+/* Narrowed is a live state, so the trigger carries the accent while it lasts. */
+.picker[data-narrowed="true"] .picker-trigger {
+  border-color: var(--accent-border);
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+}
+
+[data-role="picker-count"] {
+  margin-left: auto;
+  color: var(--text-subtle);
+  font-weight: 400;
+}
+
+.picker[data-narrowed="true"] [data-role="picker-count"] {
+  color: var(--accent-strong);
+  font-weight: 500;
+}
+
+/*
+ * Reaches a little past its own column: the row underneath may be the Current
+ * Locale, whose focus ring stands outside the row's box and would otherwise
+ * show as two accent slivers beside the open list.
+ */
+.picker-body {
+  position: absolute;
+  z-index: 1;
+  top: calc(var(--control-height) + 4px);
+  left: calc(-1px - var(--ring));
+  right: calc(-1px - var(--ring));
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-group);
+  background: var(--surface);
+  box-shadow: var(--shadow-popover);
+  overflow: hidden;
+}
+
+[data-role="picker-search"] {
+  height: 34px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  font-size: var(--size-field);
+}
+
+.picker-sets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-raised);
+}
+
+[data-role="picker-set"] {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  font-size: var(--size-small);
+}
+
+.picker-list {
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.picker-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: var(--size-field);
+  cursor: pointer;
+}
+
+.picker-item:hover {
+  background: var(--surface-raised);
+}
+
+.picker-item input {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+/* The Locale on the page: ticked and disabled, because the Core always returns it. */
+.picker-item input:disabled {
+  cursor: not-allowed;
+}
+
+[data-role="picker-name"] {
+  font-weight: 500;
+}
+
+[data-role="picker-code"] {
+  color: var(--text-subtle);
+  font-size: var(--size-caption);
+}
+
+[data-role="picker-cue"] {
+  margin-left: auto;
+  color: var(--text-subtle);
+  font-size: var(--size-caption);
+}
+
+.picker-foot {
+  padding: 7px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  font-size: var(--size-small);
+}
 
 [hidden] { display: none !important; }
 `;

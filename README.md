@@ -195,10 +195,17 @@ Things to know:
 - **Usage is never reported from Storybook.** A story's address is not a page
   of the website. "Used on" still lists the website's pages and opens them in a
   new tab.
-- **Diagnostics.** The panel ends with a collapsed Diagnostics pane that logs
-  the configuration, every opened key, every read and every save with what
-  was sent and answered. It opens by itself when something fails, including a
-  configuration that would not load.
+- **The same panel as the Extension.** Three tabs: **Translation** (the open
+  key, its languages by name, a language picker, edited and empty cues, the
+  length count), **Page** (every translation the story holds, visible and
+  not, with search, an Unsaved scope and the order; point at a row to find it,
+  click it to edit it) and **Log** (the configuration, every opened key, every
+  read and every save with what was sent and answered). A failure marks the
+  Log tab, including a configuration that would not load; it never switches
+  to it.
+- **Settings.** A gear in the panel's bar opens the Editor's own Settings:
+  Light, Dark or Device (follows the system). The choice is kept in the
+  preview's local storage, so it outlives a reload.
 - The panel lives in a shadow root in the preview, so story styles and panel
   styles cannot reach each other, and it works in docs mode as well.
 
@@ -424,10 +431,14 @@ consume them, so pin an exact version if you build on them.
 
 `createPanelView` is the addon's panel on its own: plain DOM over
 `createPanelStore`, for a Host that wants a working panel without writing a
-view. It is a session's sink directly, and it carries the same Diagnostics
-pane as the Extension's panel: a log of every open, read and save, opened
-automatically when something fails, with Copy and Clear. `createLog` is that
-log, for a Host that wants to add entries of its own.
+view. It is a session's sink directly, and it is laid out as the Extension's
+panel: Translation, Page and Log tabs, and Settings behind a gear. Give it
+`setMarkers` with what a scan found to fill the Page tab, `openMarker` and
+`flash` to act on a row (a session's `openMarker` and `flashMarker` fit), a
+`theme` to make Settings change something, and a `header` of your own for the
+gear. The Log is every open, read and save, marked when something fails, with
+Copy and Clear. `createLog` is that log, for a Host that wants to add entries
+of its own.
 
 The list of public names on each entry is pinned by a test.
 
