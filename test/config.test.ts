@@ -182,6 +182,25 @@ describe("boot validation", () => {
     expect(failure({ locales: ["en"], basePath: BASE, schema: { fields: [{ type: "text", name: "note" }], toolbar: { filters: [{ field: "note" }] } } })).toContain("Select");
   });
 
+  it("a length limit may name a Read-only Field", () => {
+    const schema = { valueField: { type: "textarea" as const, maxLengthField: "charLimit" }, fields: [{ type: "readonly" as const, name: "charLimit" }] };
+    expect(resolveConfig({ locales: ["en"], basePath: BASE, schema }).schema?.valueField?.maxLengthField).toBe("charLimit");
+  });
+
+  it("a length limit naming an undeclared Field throws, quoting the name", () => {
+    expect(failure({ locales: ["en"], basePath: BASE, schema: { valueField: { type: "text", maxLengthField: "nope" } } })).toContain('"nope"');
+  });
+
+  it("a length limit naming a writable Field throws, naming its type", () => {
+    const schema = { valueField: { type: "text" as const, maxLengthField: "note" }, fields: [{ type: "text" as const, name: "note" }] };
+    expect(failure({ locales: ["en"], basePath: BASE, schema })).toContain('"text"');
+  });
+
+  it("the message says the limit comes from the website", () => {
+    const schema = { valueField: { type: "text" as const, maxLengthField: "note" }, fields: [{ type: "text" as const, name: "note" }] };
+    expect(failure({ locales: ["en"], basePath: BASE, schema })).toContain("Read-only");
+  });
+
   it.each(["value", "locale", "expected", "fields", "revision"])("F24: a Field named %s throws", (name) => {
     expect(failure({ locales: ["en"], basePath: BASE, schema: { fields: [{ type: "text", name }] } })).toContain(`"${name}"`);
   });

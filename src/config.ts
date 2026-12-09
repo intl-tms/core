@@ -66,10 +66,22 @@ export interface ToolbarDef {
   filters?: readonly ToolbarFilter[];
 }
 
+/** The translation string's own input. */
+export interface ValueFieldDef {
+  type: "text" | "textarea";
+  /**
+   * The name of a Read-only Field holding the most characters the string should
+   * have, as a whole number. The adapter supplies it per key and Locale. The
+   * panel counts as the Editor types and warns past it; Save is never blocked,
+   * and the server does not enforce it.
+   */
+  maxLengthField?: string;
+}
+
 /** What the editing panel shows per Locale beyond the translation string. */
 export interface SchemaDef<F extends readonly FieldDef[] = readonly FieldDef[]> {
   /** Input type of the translation string itself. Defaults to single-line. */
-  valueField?: { type: "text" | "textarea" };
+  valueField?: ValueFieldDef;
   fields?: F;
   toolbar?: ToolbarDef;
 }
@@ -173,6 +185,20 @@ function validate(input: ConfigInput): void {
     names.add(field.name);
     if (field.type === "select" && field.options.length === 0) {
       throw new ConfigError(`Select Field "${field.name}" has no options`, "it would render an empty dropdown", "add at least one { label, value } option");
+    }
+  }
+  const limitField = schema?.valueField?.maxLengthField;
+  if (limitField !== undefined) {
+    const target = fields.find((field) => field.name === limitField);
+    if (target === undefined) {
+      throw new ConfigError(`valueField.maxLengthField names "${limitField}"`, `no such Field is declared (declared: ${fields.map((f) => f.name).join(", ") || "none"})`, "declare a Read-only Field with that name, or remove maxLengthField");
+    }
+    if (target.type !== "readonly") {
+      throw new ConfigError(
+        `valueField.maxLengthField names "${limitField}", a Field of type "${target.type}"`,
+        "a length limit is a fact the website supplies, and an Editor could change a writable Field",
+        "point it at a Read-only Field",
+      );
     }
   }
   for (const filter of schema?.toolbar?.filters ?? []) {
