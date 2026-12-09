@@ -67,6 +67,10 @@ export interface Session {
   openHidden(id: string): void;
   /** Flashes a Hidden item on the page, to locate something that has no visible text. A stale id does nothing. */
   flashHidden(id: string): void;
+  /** Opens any translation the last scan found, by its id, exactly as if it had been clicked. A stale id does nothing. */
+  openMarker(id: string): void;
+  /** Flashes any translation the last scan found, by its id. A stale id does nothing. */
+  flashMarker(id: string): void;
   /** Removes every outline, stops following the page, closes any picker and forgets the selection. Tells the sink nothing. */
   stop(): void;
 }
@@ -188,6 +192,14 @@ export function createSession(options: SessionOptions): Session {
     },
     flashHidden(id) {
       const found = hiddenById.get(id);
+      if (found !== undefined) highlighter.flash(found.element);
+    },
+    openMarker(id) {
+      const found = lastFound.find((item) => item.id === id);
+      if (found !== undefined) open(found);
+    },
+    flashMarker(id) {
+      const found = lastFound.find((item) => item.id === id);
       if (found !== undefined) highlighter.flash(found.element);
     },
     stop() {

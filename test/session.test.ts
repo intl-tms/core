@@ -364,6 +364,63 @@ describe("session: Hidden translations", () => {
   });
 });
 
+describe("session: any marked translation, by id", () => {
+  const page = () => {
+    document.body.innerHTML = `<p id="p">${mark("Hi", "k")}</p><button id="b" aria-label="${mark("Close", "a.close")}">x</button>`;
+  };
+  const scanned = (onScan: ReturnType<typeof vi.fn>) => onScan.mock.calls.at(-1)?.[0] as { id: string; key: string; kind: string }[];
+
+  it("a translation that is the text of an element opens, exactly as a click on it would", () => {
+    page();
+    const parts = fakes();
+    const onScan = vi.fn();
+    const s = build(parts, { onScan });
+    s.start(document);
+    s.openMarker(scanned(onScan).find((found) => found.kind === "text")!.id);
+    expect(parts.sink.open).toHaveBeenCalledWith("k", "da", "Hi");
+  });
+
+  it("a translation in an attribute opens too", () => {
+    page();
+    const parts = fakes();
+    const onScan = vi.fn();
+    const s = build(parts, { onScan });
+    s.start(document);
+    s.openMarker(scanned(onScan).find((found) => found.kind === "attribute")!.id);
+    expect(parts.sink.open).toHaveBeenCalledWith("a.close", "da", "Close");
+  });
+
+  it("flashing a text translation flashes its element", () => {
+    page();
+    const onScan = vi.fn();
+    const s = build(fakes(), { onScan });
+    s.start(document);
+    s.flashMarker(scanned(onScan).find((found) => found.kind === "text")!.id);
+    expect(byId("p").hasAttribute("data-tms-hl-flash")).toBe(true);
+  });
+
+  it("an id the last scan did not find does nothing and does not throw", () => {
+    page();
+    const parts = fakes();
+    const s = build(parts);
+    s.start(document);
+    expect(() => [s.openMarker("nope"), s.flashMarker("nope")]).not.toThrow();
+    expect(parts.sink.open).not.toHaveBeenCalled();
+  });
+
+  it("nothing is found once the session has stopped", () => {
+    page();
+    const parts = fakes();
+    const onScan = vi.fn();
+    const s = build(parts, { onScan });
+    s.start(document);
+    const id = scanned(onScan)[0]!.id;
+    s.stop();
+    s.openMarker(id);
+    expect(parts.sink.open).not.toHaveBeenCalled();
+  });
+});
+
 describe("session: scans and stopping", () => {
   it("E29: every scan hands the scan callback its findings", () => {
     document.body.innerHTML = `<p>${mark("a", "k1")}</p>`;
