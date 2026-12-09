@@ -29,6 +29,7 @@ export type {
   TextareaField,
   ToolbarDef,
   ToolbarFilter,
+  ValueFieldDef,
   WritableRowOf,
 } from "./config.js";
 export { resolveEndpoint } from "./endpoints.js";

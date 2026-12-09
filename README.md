@@ -229,6 +229,38 @@ not need it.
 An adapter typed for one configuration is a compile error to hand to a handler
 built for another; an untyped adapter fits any configuration.
 
+#### Read-only fields
+
+A `readonly` field in the Schema shows a fact the website knows and an Editor
+cannot change: a character limit, where a string is used, who owns it. The
+configuration only declares it; the value comes from `getValues`, in each
+Locale's row beside `value`. The handler strips Read-only Fields from every
+save, so `saveValue` never receives one and nothing needs storing: work the
+value out on each read.
+
+```ts
+// config: fields: [{ type: "readonly", name: "charLimit", label: "Char limit" }]
+import limits from "./messages/limits.json"; // { "checkout.title": 24, ... }
+
+async getValues(key) {
+  const rows = await loadRows(key); // your stored rows, by Locale
+  const limit = (limits as Record<string, number>)[key];
+  if (limit === undefined) return rows;
+  return Object.fromEntries(
+    Object.entries(rows).map(([locale, row]) => [locale, { ...row, charLimit: limit }]),
+  );
+}
+```
+
+The panel shows the value as text under the field's label: a string as it is,
+any other value as JSON, and a dash when the row has none or it is empty.
+
+To have the panel count the translation against such a limit, name the field in
+`valueField: { type: "textarea", maxLengthField: "charLimit" }`. It must be a
+`readonly` field (checked at boot) whose value is a whole number. The panel
+shows `10 / 24 characters` as the Editor types and warns once it runs over;
+Save still works, and the server does not enforce it.
+
 ## The wire contract
 
 Relative to the mount point. A key is only ever the path segment after a prefix,
@@ -409,13 +441,13 @@ resolveConfig({
   sourceLocale: "en",                          // optional; must be one of the locales
   endpoints: { values, usageReport, usageRead }, // optional overrides; key templates need {key}
   schema: {
-    valueField: { type: "textarea" },          // "text" (default) | "textarea"
-    fields: [                                  // text | textarea | select | readonly
+    valueField: { type: "textarea" },          // "text" (default) | "textarea"; optional maxLengthField
+    fields: [                                  // text | textarea | select | readonly (see Read-only fields)
       { type: "select", name: "status", required: true, options: [{ label: "Draft", value: "draft" }] },
     ],
     toolbar: { search: true, filters: [{ field: "status" }] },
   },
-  colors: { highlight: "#8b5cf6", active: "#5b21b6" },  // the defaults; a website's own brand goes here
+  colors: { highlight: "#7a5f45", active: "#4f3d2e" },  // the defaults; a website's own brand goes here
   scanAttributes: ["data-tooltip"],            // added to aria-label, alt, title, placeholder
 });
 ```
