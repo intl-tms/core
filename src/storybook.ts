@@ -18,7 +18,8 @@ export type {
 export { SIGN_IN_TEXT } from "./workbench-sign-in.js";
 export type { SignInControls, SignInState, SignInStatus, SignInView } from "./workbench-sign-in.js";
 export { PANEL_VIEW_TEXT, createPanelView } from "./panel-view.js";
-export type { PanelView, PanelViewOptions } from "./panel-view.js";
+export type { PanelMarker, PanelView, PanelViewOptions } from "./panel-view.js";
+export type { Theme, ThemeSetting } from "./panel-theme.js";
 export { createLog } from "./panel-log.js";
 export type { Log, LogEntry, LogOptions } from "./panel-log.js";
 export { PANEL_CSS } from "./panel-style.js";
