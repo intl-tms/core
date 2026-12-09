@@ -19,7 +19,8 @@ export { HELP_TEXT_MAX_LENGTH, isHelpText, readHelpText, readSignInDescriptor } 
 export type { SignInDescriptor } from "./sign-in.js";
 export { createSession } from "./session.js";
 export type { HiddenItem, Session, SessionOptions, SessionSink } from "./session.js";
-export { PANEL_TEXT, buildChanges, changedColumns, conflictNotice, explainSaveFailure, hiddenErrors, relativeTime, resolveToolbarFilters, shouldRenderToolbar, usagePath, visibleLocales } from "./panel-logic.js";
+export type { DiffPart } from "./panel-logic.js";
+export { PANEL_TEXT, buildChanges, changedColumns, conflictNotice, explainSaveFailure, hiddenErrors, relativeTime, resolveToolbarFilters, shouldRenderToolbar, usagePath, visibleLocales, wordDiff } from "./panel-logic.js";
 export type { PanelWrite, ResolvedFilter, Row, Rows, VisibleLocalesInput } from "./panel-logic.js";
 export { createPanelStore } from "./panel-store.js";
 export type {

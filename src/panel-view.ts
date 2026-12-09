@@ -8,7 +8,7 @@
 
 import { SHARED_NOTICE, isSharedKey } from "./classification.js";
 import type { FieldDef } from "./config.js";
-import { PANEL_TEXT, conflictNotice, explainSaveFailure, hiddenErrors, relativeTime, resolveToolbarFilters, shouldRenderToolbar, usagePath, visibleLocales, type PanelWrite, type ResolvedFilter } from "./panel-logic.js";
+import { PANEL_TEXT, conflictNotice, explainSaveFailure, hiddenErrors, relativeTime, resolveToolbarFilters, shouldRenderToolbar, usagePath, visibleLocales, wordDiff, type PanelWrite, type ResolvedFilter } from "./panel-logic.js";
 import { languageName } from "./panel-language.js";
 import { characterCount, lengthLimit } from "./panel-length.js";
 import { createLog, LOG_EMPTY_TEXT, type Log } from "./panel-log.js";
@@ -71,10 +71,20 @@ export const PANEL_VIEW_TEXT = {
   usedOnNewTab: "↗ new tab",
   /** History: what the website recorded. Nothing here is claimed unless the website says it. */
   historyTitle: "History",
-  historyLoading: "Loading…",
+  historyLoading: "Loading history…",
   historyFailed: "Couldn’t load history",
   historyRetry: "Try again",
-  historyNone: "No changes recorded yet.",
+  historyNone: "No changes recorded yet",
+  /** The summary under the key: the newest change, and who made it when the website says. */
+  historyChanged: (when: string, by: string | undefined) => `Changed ${when}${by === undefined ? "" : ` by ${by}`}`,
+  historyCount: (count: number, more: boolean) => `${count}${more ? "+" : ""} ${count === 1 && !more ? "version" : "versions"}`,
+  historyView: "View",
+  historyClose: "Close history",
+  historyCloseMark: "×",
+  historyLanguage: "Language",
+  historyAllLanguages: "All languages",
+  historyCompared: "Compared with now",
+  historyCurrent: "Current",
   historyBy: (name: string) => `by ${name}`,
   historyRestore: "Restore",
   historyRestoreLabel: (language: string, when: string) => `Put the ${language} version from ${when} into the draft`,
@@ -575,21 +585,63 @@ export function createPanelView(options: PanelViewOptions): PanelView {
   usedOn.append(element("h3", undefined, TEXT.usedOnTitle), usedOnBody);
 
   /*
-   * History: a native disclosure, closed until the Editor asks, because
-   * loading it costs the website a lookup most openings never need.
+   * History: one line under the key says when the text last changed, and opens
+   * every version in a sheet over the panel. The line needs the newest version,
+   * so a key's history is asked for as soon as the key opens.
    */
-  const history = element("details", "history");
-  history.className = "history";
-  history.hidden = true;
-  const historySummary = element("summary", "history-title", TEXT.historyTitle);
-  const historyBody = element("div", "history-body");
-  history.append(historySummary, historyBody);
-  history.addEventListener("toggle", () => {
-    if (history.open && store.getState().history.status === "idle") store.loadHistory();
-    paintHistory();
+  const historySummary = element("button", "history-summary");
+  historySummary.type = "button";
+  historySummary.className = "history-summary";
+  historySummary.hidden = true;
+  historySummary.addEventListener("click", () => {
+    if (store.getState().history.status === "error" && store.getState().history.entries.length === 0) store.loadHistory();
+    else openSheet();
   });
 
-  selection.append(title, keyLine, sharedNotice, description, section, toolbar, toolbarHint, rows, actions, status, usedOn, history);
+  const historyScrim = element("div", "history-scrim");
+  historyScrim.className = "history-scrim";
+  historyScrim.hidden = true;
+  historyScrim.addEventListener("click", () => closeSheet());
+  const historySheet = element("div", "history-sheet");
+  historySheet.className = "history-sheet";
+  historySheet.hidden = true;
+  historySheet.setAttribute("role", "dialog");
+  historySheet.setAttribute("aria-modal", "true");
+  const historyHead = element("div");
+  historyHead.className = "history-head";
+  const historyTitle = element("h2", "history-title", TEXT.historyTitle);
+  historyTitle.id = nextId();
+  historySheet.setAttribute("aria-labelledby", historyTitle.id);
+  const historyKey = element("code", "history-key");
+  const historyClose = element("button", "history-close", TEXT.historyCloseMark);
+  historyClose.type = "button";
+  historyClose.setAttribute("aria-label", TEXT.historyClose);
+  historyClose.addEventListener("click", () => closeSheet());
+  historyHead.append(historyTitle, historyKey, historyClose);
+  const historyFilterRow = element("div");
+  historyFilterRow.className = "history-filter-row";
+  const historyFilter = element("select", "history-filter");
+  historyFilter.id = nextId();
+  const historyFilterLabel = element("label", "history-filter-label", TEXT.historyLanguage);
+  historyFilterLabel.htmlFor = historyFilter.id;
+  historyFilterRow.append(historyFilterLabel, historyFilter);
+  historyFilter.addEventListener("change", () => {
+    historyLocale = historyFilter.value;
+    paintHistory();
+  });
+  const historyBody = element("div", "history-body");
+  historyBody.className = "history-body";
+  historySheet.append(historyHead, historyFilterRow, historyBody);
+  historySheet.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    closeSheet();
+  });
+  /** The language the sheet shows; empty for all of them. */
+  let historyLocale = "";
+  let sheetOpen = false;
+
+  selection.append(title, keyLine, historySummary, sharedNotice, description, section, toolbar, toolbarHint, rows, actions, status, usedOn);
   editor.append(placeholder, selection);
 
   /*
@@ -780,7 +832,7 @@ export function createPanelView(options: PanelViewOptions): PanelView {
     for (const [name, pane] of panes) pane.hidden = name !== tab;
   }
 
-  container.replaceChildren(...(ownHeader === undefined ? [] : [ownHeader]), tabs, notice, editor, page, logSection, settings);
+  container.replaceChildren(...(ownHeader === undefined ? [] : [ownHeader]), tabs, notice, editor, page, logSection, settings, historyScrim, historySheet);
 
   // ---------------------------------------------------------------------
   // Rows
@@ -1313,38 +1365,112 @@ export function createPanelView(options: PanelViewOptions): PanelView {
     return Object.keys(entry.fields ?? {}).some((name) => writable.includes(name));
   }
 
+  /** Whether the draft already holds what restoring an entry would put there. */
+  function sameAsDraft(entry: HistoryEntry, state: PanelState): boolean {
+    const draft = state.draft[entry.locale];
+    if (draft === undefined) return false;
+    if (entry.value !== undefined && entry.value !== fieldText(draft.value)) return false;
+    const writable = (state.schema?.fields ?? []).filter((field) => field.type !== "readonly").map((field) => field.name);
+    return Object.entries(entry.fields ?? {}).every(([name, column]) => !writable.includes(name) || fieldText(draft[name]) === column);
+  }
+
   function historyItem(entry: HistoryEntry, state: PanelState): HTMLElement {
     const item = element("li", "history-item");
     item.dataset.entry = entry.id;
     const language = languageName(entry.locale);
     const when = relativeTime(entry.at, now());
     const head = element("div");
-    head.className = "history-head";
-    head.append(element("span", "history-language", language), " ", element("span", "history-time", when));
-    if (entry.by !== undefined) head.append(" ", element("span", "history-by", TEXT.historyBy(entry.by.name ?? entry.by.id)));
+    head.className = "history-item-head";
+    const where = element("span", "history-language", language);
+    const meta = element("span");
+    meta.className = "history-meta";
+    meta.append(element("span", "history-time", when));
+    if (entry.by !== undefined) meta.append(" · ", element("span", "history-by", TEXT.historyBy(entry.by.name ?? entry.by.id)));
+    head.append(where, meta);
+    if (restorable(entry, state)) {
+      if (sameAsDraft(entry, state)) {
+        head.append(element("span", "history-current", TEXT.historyCurrent));
+      } else {
+        const restore = element("button", "history-restore", TEXT.historyRestore);
+        restore.type = "button";
+        restore.setAttribute("aria-label", TEXT.historyRestoreLabel(language, when));
+        restore.addEventListener("click", () => {
+          harvest();
+          store.restore(entry.id);
+          // What was put into the draft is shown: a language the Editor hid comes back.
+          if (chosen !== undefined) chosen.add(entry.locale);
+          closeSheet();
+          paintRows();
+          paintStatus();
+          paintPage();
+        });
+        head.append(restore);
+      }
+    }
     item.append(head);
     if (entry.value !== undefined) {
       const value = element("p", "history-value", entry.value === "" ? PANEL_TEXT.empty : entry.value);
       if (entry.value === "") value.dataset.empty = "true";
       item.append(value);
+      // What restoring it would do to the draft, word by word.
+      const draft = state.draft[entry.locale];
+      const current = draft === undefined ? undefined : fieldText(draft.value);
+      if (current !== undefined && current !== entry.value && restorable(entry, state)) {
+        const diff = element("div", "history-diff");
+        const text = element("p", "history-diff-text");
+        for (const part of wordDiff(current, entry.value)) text.append(part.kind === "same" ? part.text : element(part.kind === "added" ? "ins" : "del", undefined, part.text));
+        diff.append(element("p", "history-diff-label", TEXT.historyCompared), text);
+        item.append(diff);
+      }
     }
     if (entry.fields !== undefined && Object.keys(entry.fields).length > 0) item.append(element("p", "history-fields", historyFields(entry.fields)));
-    if (restorable(entry, state)) {
-      const restore = element("button", "history-restore", TEXT.historyRestore);
-      restore.type = "button";
-      restore.setAttribute("aria-label", TEXT.historyRestoreLabel(language, when));
-      restore.addEventListener("click", () => {
-        harvest();
-        store.restore(entry.id);
-        // What was put into the draft is shown: a language the Editor hid comes back.
-        if (chosen !== undefined) chosen.add(entry.locale);
-        paintRows();
-        paintStatus();
-        paintPage();
-      });
-      item.append(restore);
-    }
     return item;
+  }
+
+  function openSheet(): void {
+    if (sheetOpen) return;
+    // The versions are compared with what the Editor has typed, so the store hears it first.
+    harvest();
+    sheetOpen = true;
+    historyLocale = "";
+    // A modal sheet: nothing behind it can be reached until it closes.
+    for (const child of container.children) if (child !== historyScrim && child !== historySheet) child.setAttribute("inert", "");
+    historyScrim.hidden = false;
+    historySheet.hidden = false;
+    paintHistory();
+    historyClose.focus();
+  }
+
+  function closeSheet(returnFocus = true): void {
+    if (!sheetOpen) return;
+    sheetOpen = false;
+    for (const child of container.children) child.removeAttribute("inert");
+    historyScrim.hidden = true;
+    historySheet.hidden = true;
+    if (returnFocus && !historySummary.hidden) historySummary.focus();
+  }
+
+  /** The line under the key: the newest change, how many there are, and a way in. */
+  function paintSummary(state: PanelState): void {
+    const { available, status: loading, entries, more } = state.history;
+    historySummary.hidden = !available || state.selection === undefined;
+    if (historySummary.hidden) return;
+    const newest = entries[0];
+    historySummary.dataset.state = newest === undefined ? loading : "loaded";
+    if (newest === undefined) {
+      historySummary.replaceChildren(loading === "error" ? `${TEXT.historyFailed} · ${TEXT.historyRetry}` : loading === "loaded" ? TEXT.historyNone : TEXT.historyLoading);
+      historySummary.disabled = loading !== "error";
+      return;
+    }
+    historySummary.disabled = false;
+    const by = newest.by === undefined ? undefined : newest.by.name ?? newest.by.id;
+    historySummary.replaceChildren(
+      element("span", "history-latest", TEXT.historyChanged(relativeTime(newest.at, now()), by)),
+      " · ",
+      element("span", "history-count", TEXT.historyCount(entries.length, more)),
+      " ",
+      element("span", "history-view", TEXT.historyView),
+    );
   }
 
   /** What was last painted, so a store change that is not about history repaints nothing here. */
@@ -1354,28 +1480,43 @@ export function createPanelView(options: PanelViewOptions): PanelView {
     const state = store.getState();
     const { available, status: loading, entries, more } = state.history;
     paintedHistory = { available, status: loading, entries, more, selection: state.selection?.id };
-    history.hidden = !available || state.selection === undefined;
-    if (history.hidden) return;
-    if (entries.length === 0) {
-      const text = loading === "error" ? TEXT.historyFailed : loading === "loaded" ? TEXT.historyNone : TEXT.historyLoading;
-      const parts: HTMLElement[] = [element("p", "history-state", text)];
-      if (loading === "error") {
-        const retry = element("button", "history-retry", TEXT.historyRetry);
-        retry.type = "button";
-        retry.addEventListener("click", () => store.loadHistory());
-        parts.push(retry);
-      }
-      historyBody.replaceChildren(...parts);
-      return;
+    paintSummary(state);
+    if (!available || state.selection === undefined) return closeSheet(false);
+    if (!sheetOpen) return;
+    historyKey.textContent = state.selection.key;
+
+    // The languages the history holds, in the panel's order; a choice survives a reload.
+    const order = state.rowOrder;
+    const rank = (locale: string) => (order.includes(locale) ? order.indexOf(locale) : order.length);
+    const locales = [...new Set([...entries.map((entry) => entry.locale), ...(historyLocale === "" ? [] : [historyLocale])])].sort((a, b) => rank(a) - rank(b));
+    historyFilterRow.hidden = locales.length < 2;
+    if (historyFilterRow.hidden) historyLocale = "";
+    const all = element("option", undefined, TEXT.historyAllLanguages);
+    all.value = "";
+    historyFilter.replaceChildren(
+      all,
+      ...locales.map((locale) => {
+        const option = element("option", undefined, languageName(locale));
+        option.value = locale;
+        return option;
+      }),
+    );
+    historyFilter.value = historyLocale;
+
+    const shown = entries.filter((entry) => historyLocale === "" || entry.locale === historyLocale);
+    const parts: HTMLElement[] = [];
+    if (shown.length === 0) {
+      parts.push(element("p", "history-state", loading === "error" ? TEXT.historyFailed : loading === "loaded" ? TEXT.historyNone : TEXT.historyLoading));
+    } else {
+      const list = element("ul", "history-list");
+      list.append(...shown.map((entry) => historyItem(entry, state)));
+      parts.push(list);
     }
-    const list = element("ul", "history-list");
-    list.append(...entries.map((entry) => historyItem(entry, state)));
-    const parts: HTMLElement[] = [list];
-    if (more) {
+    if (more || (loading === "error" && entries.length === 0)) {
       const older = element("button", "history-more", loading === "loading" ? TEXT.historyLoading : loading === "error" ? TEXT.historyMoreFailed : TEXT.historyMore);
       older.type = "button";
       older.disabled = loading === "loading";
-      older.addEventListener("click", () => store.loadMoreHistory());
+      older.addEventListener("click", () => (entries.length === 0 ? store.loadHistory() : store.loadMoreHistory()));
       parts.push(older);
     }
     historyBody.replaceChildren(...parts);
@@ -1579,8 +1720,9 @@ export function createPanelView(options: PanelViewOptions): PanelView {
       paintRows();
       paintStatus();
       paintUsedOn();
-      // An Editor who left History open wants it for this key too.
-      if (history.open) store.loadHistory();
+      // The summary under the key needs the newest version, so history is asked for now.
+      closeSheet(false);
+      store.loadHistory();
       paintHistory();
       paintPage();
     },
@@ -1612,6 +1754,8 @@ export function createPanelView(options: PanelViewOptions): PanelView {
       log.add("config", DIAGNOSTICS.config(config.locales ?? [], config.sourceLocale, config.schema !== undefined));
       paintToolbar();
       paintRows();
+      // A configuration that arrives after the key opened can be the first to say history is served.
+      if (store.getState().history.status === "idle") store.loadHistory();
       paintHistory();
     },
 

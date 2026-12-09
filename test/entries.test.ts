@@ -79,6 +79,7 @@ describe("package entries", () => {
         "isSharedKey",
         "openPicker",
         "readHelpText",
+        "readHistoryEntry",
         "readSignInDescriptor",
         "relativeTime",
         "resolveLocale",
@@ -87,6 +88,7 @@ describe("package entries", () => {
         "shouldRenderToolbar",
         "usagePath",
         "visibleLocales",
+        "wordDiff",
       ].sort(),
     );
   });

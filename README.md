@@ -302,9 +302,12 @@ route, nothing is advertised, and every editing tool behaves as before.
 - Reading history is a `read`, judged by your `authorize` like any other.
 - With the hook, the served configuration carries the `history` capability and
   `endpoints.history`.
-- The panel loads history only when an Editor opens its **History** section.
-  **Restore** puts an entry's value and writable Fields into the draft; nothing
-  is written until the Editor saves, with the usual conflict check.
+- When a key opens, the panel reads its first page of history and says under
+  the key when it last changed, and by whom. Pressing that line opens every
+  version in a sheet, with a language select and what each version would
+  change. **Restore** puts an entry's value and writable Fields into the
+  draft; nothing is written until the Editor saves, with the usual conflict
+  check.
 
 ## The wire contract
 
@@ -460,7 +463,7 @@ consume them, so pin an exact version if you build on them.
 | History | `readHistoryEntry` |
 | Signing in | `readSignInDescriptor`, `readHelpText`, `isHelpText`, `HELP_TEXT_MAX_LENGTH` |
 | Panel store | `createPanelStore` |
-| Panel logic | `buildChanges`, `changedColumns`, `shouldRenderToolbar`, `resolveToolbarFilters`, `visibleLocales`, `hiddenErrors`, `usagePath`, `relativeTime`, `conflictNotice`, `explainSaveFailure`, `fieldText`, `PANEL_TEXT` |
+| Panel logic | `buildChanges`, `changedColumns`, `shouldRenderToolbar`, `resolveToolbarFilters`, `visibleLocales`, `hiddenErrors`, `usagePath`, `relativeTime`, `wordDiff`, `conflictNotice`, `explainSaveFailure`, `fieldText`, `PANEL_TEXT` |
 | Shared rule | `isSharedKey`, `SHARED_NOTICE` |
 
 ### `@intl-tms/core/storybook` (Storybook addon)

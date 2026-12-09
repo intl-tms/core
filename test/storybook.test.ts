@@ -634,29 +634,26 @@ describe("storybook addon: history", () => {
     return { history, request };
   }
 
-  it("a website that serves history gets a History section that loads when opened, and Restore fills the draft", async () => {
+  it("a website that serves history gets a History summary under the key; its sheet's Restore fills the draft", async () => {
     const { history } = bootWithHistory();
     const p = story();
     addon!.decorator(() => undefined, on({ locale: "da" }));
     await until(() => host() !== null);
     altClick(p);
-    await until(() => inPanel("history") !== null && !inPanel<HTMLDetailsElement>("history").hidden);
-    const section = inPanel<HTMLDetailsElement>("history");
-    const loadedBeforeOpening = history.mock.calls.length;
-    section.open = true;
-    section.dispatchEvent(new Event("toggle"));
+    await until(() => inPanel("history-latest") !== null);
+    inPanel<HTMLButtonElement>("history-summary").click();
     await until(() => inPanel("history-restore") !== null);
     inPanel<HTMLButtonElement>("history-restore").click();
-    expect([loadedBeforeOpening, history.mock.calls[0]?.[0], control("da").value]).toEqual([0, "greeting", "greeting før"]);
+    expect([history.mock.calls[0]?.[0], control("da").value, inPanel("history-sheet").hidden]).toEqual(["greeting", "greeting før", true]);
   });
 
-  it("a website that serves no history gets no History section", async () => {
+  it("a website that serves no history gets no History summary", async () => {
     boot();
     const p = story();
     addon!.decorator(() => undefined, on({ locale: "da" }));
     await until(() => host() !== null);
     altClick(p);
     await idle();
-    expect(inPanel<HTMLDetailsElement>("history").hidden).toBe(true);
+    expect(inPanel<HTMLButtonElement>("history-summary").hidden).toBe(true);
   });
 });

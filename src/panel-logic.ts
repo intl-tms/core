@@ -125,6 +125,52 @@ export function relativeTime(iso: string | undefined, now: number = Date.now()):
   return `${Math.floor(seconds / 86_400)}d ago`;
 }
 
+/** One run of a word diff: text both values share, or text only the new or only the old one has. */
+export interface DiffPart {
+  kind: "same" | "added" | "removed";
+  text: string;
+}
+
+/**
+ * What changed from `from` to `to`, word by word: the longest run of words the
+ * two share is kept, and everything else is removed or added. Whitespace counts
+ * as a word, so line breaks survive, and joining the unchanged and added parts
+ * gives `to` back. Where a word was replaced, the removal comes first.
+ */
+export function wordDiff(from: string, to: string): DiffPart[] {
+  const a = from.split(/(\s+)/).filter((token) => token !== "");
+  const b = to.split(/(\s+)/).filter((token) => token !== "");
+  // shared[i][j]: how many words a[i..] and b[j..] share, in order.
+  const shared: number[][] = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      shared[i]![j] = a[i] === b[j] ? shared[i + 1]![j + 1]! + 1 : Math.max(shared[i + 1]![j]!, shared[i]![j + 1]!);
+    }
+  }
+  const parts: DiffPart[] = [];
+  const push = (kind: DiffPart["kind"], text: string) => {
+    const last = parts.at(-1);
+    if (last?.kind === kind) last.text += text;
+    else parts.push({ kind, text });
+  };
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) {
+      push("same", a[i]!);
+      i++;
+      j++;
+    } else if (i < a.length && (j === b.length || shared[i + 1]![j]! >= shared[i]![j + 1]!)) {
+      push("removed", a[i]!);
+      i++;
+    } else {
+      push("added", b[j]!);
+      j++;
+    }
+  }
+  return parts;
+}
+
 /**
  * The notice shown under a conflicting column: that it changed since it was
  * opened, and what it holds now. A Select is shown by its option's label, as

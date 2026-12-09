@@ -608,10 +608,21 @@ rule of building only those a milestone lists:
 - **Paged by an opaque cursor, newest first.** The page size is the
   Developer's. The store drops an entry whose id it already shows, so a page
   boundary that moved under a new save does not show a change twice.
-- **Loaded only when asked.** The store's history is `idle` when a key opens.
-  The built-in view loads it when the Editor opens the History disclosure, and
-  again for each key opened while it stays open. A save that stored something
-  reloads history that was showing; history never shown is never loaded.
+- **Loaded when a key opens; shown on request.** The store's history is
+  `idle` when a key opens. The built-in view asks for the first page at once,
+  because the one line under the key ("Changed 2h ago by Ada · 6+ versions")
+  needs the newest entry. This replaced a disclosure under Used on that loaded
+  only when opened: Editors did not find it. The cost is one history read per
+  opened key, on websites that serve history. A save that stored something
+  reloads history that was loaded.
+- **Every version in a sheet over the panel.** Pressing the line opens a modal
+  sheet (`role="dialog"`, the rest of the panel `inert`, Escape, the close
+  button or pressing beside it closes it, and focus returns to the line). A
+  select narrows it to one language among those the loaded history holds,
+  hidden when there is only one. A version that differs from the draft shows a
+  word diff from the draft to it (`wordDiff`), so the Editor sees what
+  Restore would change; one the draft already holds says Current instead of
+  offering Restore.
 - **Restore fills the draft and saves nothing.** The entry's value and the
   writable Fields the Schema declares go into that Locale's draft; Read-only
   and undeclared Fields are ignored. The Editor saves through the usual checks
@@ -622,5 +633,5 @@ rule of building only those a milestone lists:
 - **What the panel may claim.** An author is shown only when the website's
   history names one; the panel never infers one. The Extension's rule that a
   translation has no author is unchanged for the rows themselves.
-- **Not built:** the Extension's History section (it pins the published Core),
-  a `limit` query, filtering the list to the visible Locales, and a diff view.
+- **Not built:** a `limit` query, asking the website for one language's
+  history (the select filters what is loaded), and diffs of Fields.
