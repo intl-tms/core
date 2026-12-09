@@ -5,7 +5,7 @@
 > the `authorize` check you build, from your own login for Editors. It sets no
 > limit on request body size or request rate; set those in your server or proxy.
 
-Documentation: <https://intl-tms.github.io/docs/>
+Documentation: <https://intl-tms.github.io/>
 
 The **Core** of an in-context translation management system: the library-agnostic
 package that sits on both sides of the seam between a website and the editing
