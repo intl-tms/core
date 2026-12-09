@@ -1,10 +1,9 @@
 # @intl-tms/core
 
-> [!WARNING]
-> **Under active development. Do not use in production.**
-> The API can change between any two releases. The Core is not an identity
-> provider: every request is allowed or denied by the `authorize` check you
-> build, from your own login for Editors.
+> [!IMPORTANT]
+> The Core is not an identity provider: every request is allowed or denied by
+> the `authorize` check you build, from your own login for Editors. It sets no
+> limit on request body size or request rate; set those in your server or proxy.
 
 Documentation: <https://intl-tms.github.io/docs/>
 
