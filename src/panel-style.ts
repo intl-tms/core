@@ -12,29 +12,31 @@ export const PANEL_CSS = `
 :host {
   all: initial;
   color-scheme: light dark;
-  --surface: #ffffff;
-  --surface-raised: #f6f7f9;
-  --surface-sunken: #eceef2;
-  --surface-inverse: #1c2028;
-  --border: #c6cbd3;
-  --text: #1c2028;
-  --text-muted: #565e6b;
-  --text-inverse: #f4f5f7;
-  --accent: #1a66d6;
-  --accent-tint: #e8f0fc;
-  --primary: #1a5fc4;
-  --danger: #b3261e;
-  --success: #1c6e3c;
-  --warning: #8a5300;
-  --warning-tint: #fff4dc;
+  /* The Extension's palette (extension/static/tokens.css): chalk, stone, coffee, walnut. */
+  --surface: #fbf8f4;
+  --surface-raised: #f5efe7;
+  --surface-sunken: #ece4d8;
+  --surface-inverse: #322828;
+  --border: #cfc3b4;
+  --text: #322828;
+  --text-muted: #5c4f48;
+  --text-inverse: #fbf8f4;
+  --accent: #7a5f45;
+  --accent-tint: #f1e8dc;
+  --primary: #322828;
+  --danger: #b03a26;
+  --success: #3d6430;
+  --warning: #6f4f0f;
+  --warning-tint: #f7efdc;
   --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Iowan Old Style", Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --size-base: 14px;
   --size-small: 12px;
   --size-smallest: 11px;
   --control-height: 32px;
   --radius-control: 4px;
-  --radius-row: 8px;
+  --radius-row: 6px;
 
   position: fixed;
   z-index: 2147483000;
@@ -45,25 +47,26 @@ export const PANEL_CSS = `
   background: var(--surface);
   color: var(--text);
   font: var(--size-base) / 1.4 var(--font-ui);
-  box-shadow: 0 4px 24px rgb(0 0 0 / 0.18);
+  box-shadow: 0 4px 24px rgb(50 40 40 / 0.18);
 }
 
 @media (prefers-color-scheme: dark) {
   :host {
-    --surface: #171a20;
-    --surface-raised: #20242c;
-    --surface-sunken: #2a2f39;
-    --surface-inverse: #0d0f13;
-    --border: #454c59;
-    --text: #eceef2;
-    --text-muted: #a9b1be;
-    --accent: #7fb0ff;
-    --accent-tint: #1d2b44;
-    --primary: #2f6fd0;
-    --danger: #ff8a80;
-    --success: #6fd49a;
-    --warning: #f0b75a;
-    --warning-tint: #3a2e14;
+    /* Coffee, not black, with oak as the accent so it reads on the darker ground. */
+    --surface: #1e1a18;
+    --surface-raised: #26211f;
+    --surface-sunken: #2f2926;
+    --surface-inverse: #141110;
+    --border: #4f4540;
+    --text: #f2ebe3;
+    --text-muted: #cbbfb4;
+    --accent: #c8a582;
+    --accent-tint: #3a2f26;
+    --primary: #6b5340;
+    --danger: #e98a76;
+    --success: #8fbf78;
+    --warning: #e0b453;
+    --warning-tint: #382c12;
   }
 }
 
@@ -83,7 +86,7 @@ export const PANEL_CSS = `
   border-bottom: 1px solid var(--border);
 }
 :host([data-tms-collapsed]) .bar { border-bottom: 0; }
-.bar h1 { font-size: var(--size-base); font-weight: 600; }
+.bar h1 { font-family: var(--font-display); font-size: 15px; font-weight: 600; }
 .bar button { height: 26px; padding: 0 8px; font-size: var(--size-small); }
 
 .panel { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
@@ -110,7 +113,7 @@ ul { padding: 0; list-style: none; }
   overflow-wrap: anywhere;
 }
 
-[data-role="title"] { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+[data-role="title"] { font-family: var(--font-display); font-size: 18px; font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; }
 code, .status { font-family: var(--font-mono); }
 
 .key-chip, .key-small { display: inline-block; max-width: 100%; overflow-wrap: anywhere; font-size: var(--size-small); }
