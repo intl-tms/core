@@ -38,4 +38,4 @@ export type {
   PanelStoreOptions,
   PersistOutcome,
 } from "./panel-store.js";
-export { fieldText } from "./wire.js";
+export { fieldText, readHistoryEntry } from "./wire.js";
