@@ -6,7 +6,7 @@
   "sideEffects": false,
   "license": "MIT",
   "author": "Tobias Secher",
-  "homepage": "https://intl-tms.github.io/docs/",
+  "homepage": "https://intl-tms.github.io/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/intl-tms/core.git"
