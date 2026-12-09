@@ -99,6 +99,14 @@ session.start(document);
 The panel store is the session's sink directly. Render `panel.getState()` however
 you like and subscribe with `panel.subscribe`.
 
+To show [history](#history), also pass `loadHistory: (key, query) =>
+client.readHistory(key, query)` and the served configuration
+(`panel.setConfig(served)`): history is offered when its `capabilities` include
+`history`. Then `panel.loadHistory()` reads the open key's first page,
+`panel.loadMoreHistory()` the next, `getState().history` holds `{ available,
+status, entries, more }`, and `panel.restore(entryId)` fills the draft without
+saving. `wordDiff(from, to)` shows what a restore would change.
+
 ## Storybook
 
 Translations can be edited in Storybook as well, with no browser extension. The
