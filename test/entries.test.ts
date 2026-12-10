@@ -13,6 +13,7 @@ describe("package entries", () => {
         "EDITING_TOKEN_PREFIX",
         "EDITING_TOKEN_RECHECK_MS",
         "HELP_TEXT_MAX_LENGTH",
+        "PAIRING_ALLOW_DELAY_MS",
         "PAIRING_CODE_LIFETIME_MS",
         "PAIRING_TEXT",
         "createMemoryPairingStore",
@@ -46,6 +47,8 @@ describe("package entries", () => {
         "tagMismatch",
         "tagNames",
         "usageSignature",
+        "USAGE_KEY_MAX_LENGTH",
+        "USAGE_REPORT_MAX_KEYS",
         "writePatch",
       ].sort(),
     );

@@ -1,8 +1,9 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { sessionCheck, type Identity } from "../src/auth.js";
 import { ConfigError } from "../src/config.js";
 import { createHandler } from "../src/handler.js";
-import { createMemoryPairingStore, createPairing, type PairingOptions, type PairingRecord } from "../src/pairing.js";
+import { createMemoryPairingStore, createPairing, PAIRING_ALLOW_DELAY_MS, PAIRING_CODE_LIFETIME_MS, type PairingOptions, type PairingRecord } from "../src/pairing.js";
 import { EDITING_TOKEN_HEADER, EDITING_TOKEN_PREFIX } from "../src/sign-in.js";
 import { MOUNT, ORIGIN, config, setup } from "./support/harness.js";
 
@@ -18,6 +19,22 @@ type User = Identity & { roles: string[] };
 const base64url = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
 const challengeOf = async (proof: string) => base64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(proof))));
 const newProof = () => base64url(crypto.getRandomValues(new Uint8Array(32)));
+
+/**
+ * Runs a pop-up page's one script as a browser would, against the page's own
+ * document, with an opener that records what it is sent. The script reaches
+ * the window through its globals, which are handed in here.
+ */
+function runPopUp(html: string) {
+  const posted: [unknown, string][] = [];
+  let closed = false;
+  const document = new DOMParser().parseFromString(html, "text/html");
+  const script = document.querySelector("script")?.textContent ?? "";
+  const opener = { postMessage: (message: unknown, origin: string) => void posted.push([message, origin]) };
+  const byId = (id: string) => document.getElementById(id);
+  new Function("opener", "close", "line", "allow", "cancel", "setTimeout", script)(opener, () => void (closed = true), byId("line"), byId("allow"), byId("cancel"), setTimeout);
+  return { posted, closed: () => closed, document };
+}
 
 /** A website with a login for Editors, a stand-in identity provider, pairing set up and a workbench origin listed. */
 function website(overrides: Partial<PairingOptions<User>> = {}) {
@@ -155,6 +172,46 @@ describe("the pop-up", () => {
     expect(code).toMatch(/^[\w-]{43}$/);
     expect(page.body).toContain(`opener.postMessage(message, ${JSON.stringify(WORKBENCH)})`);
     expect(page.headers.get("location")).toBeNull();
+  });
+
+  it("asks the Editor before handing anything over, naming the workbench's origin and the Editor", async () => {
+    const page = await website().popUp(await challengeOf(newProof()), "ada");
+    const { posted, closed, document } = runPopUp(page.body);
+    expect(document.body.textContent).toContain(WORKBENCH);
+    expect(document.body.textContent).toContain("Ada");
+    expect(posted).toEqual([]);
+    expect(closed()).toBe(false);
+    expect((document.getElementById("allow") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("hands the code over only once Allow is pressed, after a moment, and then closes", async () => {
+    const page = await website().popUp(await challengeOf(newProof()), "ada");
+    const { posted, closed, document } = runPopUp(page.body);
+    const allow = document.getElementById("allow") as HTMLButtonElement;
+    allow.click();
+    expect(posted).toEqual([]);
+    await new Promise((resolve) => setTimeout(resolve, PAIRING_ALLOW_DELAY_MS + 100));
+    expect(allow.disabled).toBe(false);
+    allow.click();
+    expect(posted).toHaveLength(1);
+    expect(posted[0]![1]).toBe(WORKBENCH);
+    expect((posted[0]![0] as { code?: unknown }).code).toMatch(/^[\w-]{43}$/);
+    expect(closed()).toBe(true);
+  });
+
+  it("Cancel closes the pop-up and hands nothing over", async () => {
+    const page = await website().popUp(await challengeOf(newProof()), "ada");
+    const { posted, closed, document } = runPopUp(page.body);
+    (document.getElementById("cancel") as HTMLButtonElement).click();
+    expect(posted).toEqual([]);
+    expect(closed()).toBe(true);
+  });
+
+  it("tells a refusal to the workbench at once: there is nothing secret to ask about", async () => {
+    const page = await website().popUp(await challengeOf(newProof()), "sam");
+    const { posted } = runPopUp(page.body);
+    expect(posted).toHaveLength(1);
+    expect((posted[0]![0] as { refused?: unknown }).refused).toBe("forbidden");
   });
 
   it("cannot be framed, cached or leak its address", async () => {
@@ -345,6 +402,45 @@ describe("the editing token", () => {
     expect((await site.call("GET", `${MOUNT}/config`, site.withToken(sam))).status).toBe(200);
   });
 
+  it("ended while the identity provider is asked: that request is refused and the token stays ended", async () => {
+    const site = website({
+      recheck: async (user, grant) => {
+        // The emergency stop lands while the provider is answering.
+        await site.pairing.endAllOf(user.id);
+        return { active: true, user, grant };
+      },
+    });
+    const token = await site.pair();
+    site.advance(HOUR);
+    expect((await site.call("GET", `${MOUNT}/config`, site.withToken(token))).status).toBe(401);
+    expect(site.store.size()).toBe(0);
+    expect((await site.call("GET", `${MOUNT}/config`, site.withToken(token))).status).toBe(401);
+  });
+
+  it("is not brought back by a store whose update would create the record", async () => {
+    const inner = createMemoryPairingStore<User>();
+    const site = website({
+      // An upsert, as a database update often is.
+      store: { ...inner, update: (record) => void inner.save(record) },
+      recheck: async (user, grant) => {
+        await inner.deleteAllOf(user.id);
+        return { active: true, user, grant };
+      },
+    });
+    const token = await site.pair();
+    site.advance(HOUR);
+    expect((await site.call("GET", `${MOUNT}/config`, site.withToken(token))).status).toBe(401);
+    expect(inner.size()).toBe(0);
+  });
+
+  it("is refused when the store's update says the record was gone", async () => {
+    const inner = createMemoryPairingStore<User>();
+    const site = website({ store: { ...inner, update: () => false } });
+    const token = await site.pair();
+    site.advance(HOUR);
+    expect((await site.call("GET", `${MOUNT}/config`, site.withToken(token))).status).toBe(401);
+  });
+
   it("signing out in the workbench ends it at the website", async () => {
     const site = website();
     const token = await site.pair();
@@ -393,5 +489,25 @@ describe("the memory store", () => {
     store.save(record);
     expect(store.delete("d")).toBe(true);
     expect(store.delete("d")).toBe(false);
+  });
+
+  it("updates only a record it holds, saying whether it was there", () => {
+    const store = createMemoryPairingStore<User>();
+    const record: PairingRecord<User> = { digest: "d", kind: "token", user: { id: "ada", roles: [] }, grant: "g", signedInAt: 0, checkedAt: 0, endsAt: 1 };
+    expect(store.update(record)).toBe(false);
+    expect(store.size()).toBe(0);
+    store.save(record);
+    expect(store.update({ ...record, grant: "h" })).toBe(true);
+  });
+
+  it("drops codes nobody exchanged once they have ended, and keeps everything else", async () => {
+    const site = website();
+    const token = await site.pair();
+    await site.popUp(await challengeOf(newProof()), "ada");
+    expect(site.store.size()).toBe(2);
+    site.advance(PAIRING_CODE_LIFETIME_MS);
+    await site.popUp(await challengeOf(newProof()), "ada");
+    expect(site.store.records().map((record) => record.kind).sort()).toEqual(["code", "token"]);
+    expect((await site.call("GET", `${MOUNT}/config`, site.withToken(token))).status).toBe(200);
   });
 });

@@ -635,3 +635,38 @@ rule of building only those a milestone lists:
   translation has no author is unchanged for the rows themselves.
 - **Not built:** a `limit` query, asking the website for one language's
   history (the select filters what is loaded), and diffs of Fields.
+
+## Security review fixes (S)
+
+- **An end wins over a re-check.** `pairing.user()` asks the identity provider
+  again once the interval has passed, and that can take a while. A token ended
+  meanwhile (signing out, the emergency stop) was still let through for that
+  request, and a store whose `update` creates a missing record brought it back
+  for the rest of its lifetime. The record is now looked up again after the
+  re-check and the request refused when it is gone. `PairingStore.update` must
+  replace a record that is still there and never create one; it may answer
+  whether the record was there, and `false` refuses the request. The memory
+  store answers it.
+- **The pop-up asks before it hands over a code.** Any page on a listed origin
+  can open it, and with a session it used to hand over a code at once: one
+  click on a hostile page on a listed origin (a local server on
+  `localhost:6006`, for one) gave it a ten-hour token. The pop-up now names the
+  asking origin and the Editor, and posts the code only when **Allow** is
+  pressed. Allow is disabled for `PAIRING_ALLOW_DELAY_MS` (600 ms), so a click
+  aimed at the page under a pop-up that just opened cannot land on it. Cancel
+  closes the pop-up; the workbench sees it closed and is signed out. A refusal
+  is still posted at once: it holds no secret.
+- **Usage URLs are on a calling origin.** A stored usage URL is offered to
+  every Editor as a link, so one Editor could plant an address on any site. A
+  report's URL must now be on an origin that can call the endpoints at all: the
+  request's, the base path's, or one listed in `cors.origins`, the same set the
+  write origin check uses. A website whose pages call the endpoints from
+  another origin lists that origin already.
+- **A usage report is bounded:** at most `USAGE_REPORT_MAX_KEYS` (5000) keys,
+  each at most `USAGE_KEY_MAX_LENGTH` (1000) characters. Markers are not
+  authenticated, so a page can carry keys nobody rendered (anything a visitor
+  could write), and every key is a stored row. This is a validation rule, not
+  a body-size limit: those stay the server's.
+- **The memory pairing store drops ended codes** each time it saves a code,
+  on pairing's own clock (a code's end minus its lifetime). A database store
+  should delete records past `endsAt` on a schedule.

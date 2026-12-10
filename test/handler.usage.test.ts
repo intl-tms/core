@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createMemoryAdapter, type UntypedStorageAdapter } from "../src/storage.js";
+import { USAGE_KEY_MAX_LENGTH, USAGE_REPORT_MAX_KEYS } from "../src/usage.js";
 import type { UsageReport } from "../src/wire.js";
 import { MOUNT, setup, type TestConfig } from "./support/harness.js";
 
@@ -99,6 +100,25 @@ describe("usage reports", () => {
 
   it("a body that is not an object is 400", async () => {
     expect(await reason([])).toBe("body must be a JSON object");
+  });
+
+  it("a URL on an origin that may not call the endpoints is 400: other Editors are offered it as a link", async () => {
+    expect(await reason({ url: "https://evil.test/login", keys: [{ key: "a", count: 1 }] })).toBe("url must be on this website or an origin listed in its cross-origin policy");
+  });
+
+  it("a URL on a listed cross-origin origin is accepted", async () => {
+    const { call } = setup({ cors: { origins: ["https://workbench.test"] } });
+    const reply = await call("POST", REPORT, { origin: "https://workbench.test", body: { url: "https://workbench.test/?path=/story/a", keys: [{ key: "a", count: 1 }] } });
+    expect(reply.status).toBe(200);
+  });
+
+  it(`more than ${USAGE_REPORT_MAX_KEYS} keys is 400`, async () => {
+    const keys = Array.from({ length: USAGE_REPORT_MAX_KEYS + 1 }, (_, i) => ({ key: `k${i}`, count: 1 }));
+    expect(await reason({ url: page, keys })).toBe(`at most ${USAGE_REPORT_MAX_KEYS} keys per report`);
+  });
+
+  it(`a key longer than ${USAGE_KEY_MAX_LENGTH} characters is 400 and names its index`, async () => {
+    expect(await reason({ url: page, keys: [{ key: "a", count: 1 }, { key: "x".repeat(USAGE_KEY_MAX_LENGTH + 1), count: 1 }] })).toBe(`keys[1].key is longer than ${USAGE_KEY_MAX_LENGTH} characters`);
   });
 
   it("an empty list of keys is accepted and records none", async () => {

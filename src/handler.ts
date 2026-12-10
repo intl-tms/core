@@ -6,7 +6,7 @@ import { ConfigError, type FieldDef, type ResolvedConfig } from "./config.js";
 import { pairingRoutes, type Pairing } from "./pairing.js";
 import { EDITING_TOKEN_HEADER, type SignInDescriptor } from "./sign-in.js";
 import type { MaybePromise, StorageAdapter, StorageContext, UntypedStorageAdapter, UntypedWrite } from "./storage.js";
-import { isHttpUrl } from "./usage.js";
+import { isHttpUrl, USAGE_KEY_MAX_LENGTH, USAGE_REPORT_MAX_KEYS } from "./usage.js";
 import { conflictingColumns, isEmptyPatch, readHistoryEntry, writePatch, type ExpectedValues, type HistoryEntry, type HistoryPage, type HistoryQuery, type KeyMeta, type UsageReport } from "./wire.js";
 
 
@@ -383,12 +383,19 @@ export function createHandler<C extends AnyConfig>(options: HandlerOptions<C>): 
     // A stored URL is served back and navigated to from another Editor's panel:
     // any scheme but http(s) could execute in their page.
     if (typeof url !== "string" || !isHttpUrl(url)) return bad("url must be an http(s) URL");
+    // Only where a page that calls these endpoints can be: this website, or an
+    // origin the cross-origin policy lists. Any other address would be offered
+    // to every Editor as a link from a store row one Editor wrote.
+    const at = new URL(url).origin;
+    if (at !== new URL(request.url).origin && !ownOrigins.has(at) && !corsOrigins.has(at)) return bad("url must be on this website or an origin listed in its cross-origin policy");
     if (title !== undefined && typeof title !== "string") return bad("title must be a string");
+    if (keys.length > USAGE_REPORT_MAX_KEYS) return bad(`at most ${USAGE_REPORT_MAX_KEYS} keys per report`);
     const entries: UsageReport["keys"] = [];
     for (let i = 0; i < keys.length; i++) {
       const entry: unknown = keys[i];
       const valid = isObject(entry) && typeof entry.key === "string" && entry.key !== "" && typeof entry.count === "number" && Number.isInteger(entry.count) && entry.count > 0;
       if (!valid) return bad(`keys[${i}] must be { key: string, count: positive integer }`);
+      if ((entry.key as string).length > USAGE_KEY_MAX_LENGTH) return bad(`keys[${i}].key is longer than ${USAGE_KEY_MAX_LENGTH} characters`);
       entries.push({ key: entry.key as string, count: entry.count as number });
     }
     await adapter.reportUsage(title === undefined ? { url, keys: entries } : { url, title, keys: entries }, context);
