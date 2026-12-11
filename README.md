@@ -1,5 +1,23 @@
 # @intl-tms/core
 
+In-context translation editing for websites. Mark your i18n Catalog, serve the
+editing API from your own server, and Editors change any text where it appears,
+with [the Intl TMS extension for Chrome](https://chromewebstore.google.com/detail/intl-tms/cnapjcipohjhobjhkmigljjfkagjcbke)
+or [in Storybook](#storybook).
+
+```
+npm install @intl-tms/core
+```
+
+- **Call sites never change.** Marking happens once, on the assembled message
+  Catalog, before your i18n library sees it.
+- **No runtime dependencies.** Web-standard `Request` and `Response`, so the
+  handler mounts on any modern framework.
+- **You own storage and authorization.** You write a small storage adapter and
+  an `authorize` check; neither has a default.
+- **Off means off.** With editing switched off your output is byte-for-byte what
+  it would be without the Core.
+
 > [!IMPORTANT]
 > The Core is not an identity provider: every request is allowed or denied by
 > the `authorize` check you build, from your own login for Editors. It reads at
@@ -10,34 +28,10 @@
 Documentation: <https://intl-tms.github.io/> · Every part of the system:
 <https://github.com/orgs/intl-tms/repositories>
 
-The **Core** of an in-context translation management system: the library-agnostic
-package that sits on both sides of the seam between a website and the editing
-tools that work on it.
-
-A website renders translated text. The Core makes every rendered string carry an
-invisible identifier of the translation key it came from. An editing tool running
-on the page ([the Intl TMS extension for Chrome](https://chromewebstore.google.com/detail/intl-tms/cnapjcipohjhobjhkmigljjfkagjcbke),
-or [the Storybook addon](#storybook)) decodes those identifiers, lets an Editor
-Alt-click any text, edit it in every Locale, and save it. The website stores the
-change through a storage adapter **you** write.
-
-- **Call sites never change.** Marking happens once, on the assembled message
-  Catalog, before your i18n library sees it.
-- **No runtime dependencies.** Web-standard APIs only; no platform module is
-  imported anywhere.
-- **You own storage and authorization.** The Core defines the seam and never
-  crosses it. Neither has a default.
-- **Off means off.** With editing switched off your output is byte-for-byte what
-  it would be without the Core.
-
-It contains no storage code and no i18n-library code. The website and
-editing-tool entries contain no view code either; the one view the package
-ships is the plain-DOM panel of the [Storybook addon](#storybook), on its own
-entry.
-
 ## Quick start
 
-Three steps: describe the setup, mark the Catalog, serve the endpoints.
+Four steps: describe the setup, say who may edit, mark the Catalog, serve the
+endpoints.
 
 <!-- quickstart:start -->
 ```ts
@@ -342,6 +336,12 @@ so a key named `config` or `usage` is still just a key.
 | POST | `/usage` | write | One page's sightings; `{ ok: true, count }` |
 | GET | `/usage/{key}` | read | Where a key is used, most recent first; `[]` when none |
 | GET | `/keys/{key}/history` | read | One page of the key's [history](#history), newest first: `{ entries, next? }`. Only with a `history` hook |
+| GET | `/pair` | open | The [Storybook sign-in](#storybook) pop-up. Only with `pairing` |
+| POST | `/pair/token` | open | Exchanges the pop-up's one-time code for an editing token. Only with `pairing` |
+| POST | `/pair/end` | open | Ends the editing token it is sent with. Only with `pairing` |
+
+An `open` route is not judged by `authorize`: the pop-up signs the Editor in
+with your login, and a code or token proves the rest.
 
 A write is `{ locale, value?, fields?, expected? }`. With `expected` (what the
 sender loaded for each column it names) the write is *checked*: a column whose
@@ -351,7 +351,8 @@ answers `409 { error: "conflict", current }` and nothing is written.
 Every error is `{ error, code }`. Statuses: `400` invalid body or path, `401`
 not authenticated, `403` not permitted (code `forbidden`) or origin not allowed
 (code `forbidden-origin`), `404` no such route, `405` wrong method (with `Allow`),
-`409` write conflict, `415` write not sent as JSON, `500` fixed generic body. The real cause of a 500 goes to
+`409` write conflict, `413` body too large (code `payload-too-large`), `415`
+write not sent as JSON, `500` fixed generic body. The real cause of a 500 goes to
 your `onError` hook, never to the response.
 
 A `401` also says how to sign in, and a `403` may carry your help text:
@@ -407,8 +408,9 @@ never depends on the caller. A hand-written check declares nothing, so its
   and credentials are a separate explicit choice. Every response to a listed
   origin names it, errors included, and every response declares
   `Vary: Origin`.
-- **Stored usage URLs must be http or https**, checked where they enter.
-  Tools that follow one should check again with `isHttpUrl`.
+- **Stored usage URLs must be http or https, on the website's own origin or an
+  origin listed in `cors.origins`**, checked where they enter. Tools that follow
+  one should check again with `isHttpUrl`.
 - **Text is only ever inserted into the page as text**, never as markup.
 - **Cross-site request protection for writes.** Every write (PUT and POST)
   must be sent as `application/json`, which a cross-site HTML form cannot do
@@ -535,7 +537,8 @@ configuration is a compile error. Reserved Field names (`value`, `locale`,
 
 The baseline is complete. These improvements are specified but deliberately left
 for later: lazy and excluded Catalog marking, batch writes,
-atomic conflicts, size limits on bodies, keys and values, incremental and time-sliced scanning, bulk read and prefetch,
+atomic conflicts, a length limit on keys in the path, incremental and
+time-sliced scanning, bulk read and prefetch,
 request cancellation, server-side message guards, rate limits, the diagnostics
 endpoint, localisable panel text, undo, per-row save state, and real-browser
 tests. `DECISIONS.md` lists every choice made where the specification was silent.

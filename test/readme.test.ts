@@ -33,6 +33,18 @@ describe("readme", () => {
     expect(readme).toMatch(/\| GET \| `\/config` \|[\s\S]*\| PUT \| `\/keys\/\{key\}` \|[\s\S]*\| POST \| `\/usage` \|[\s\S]*\| GET \| `\/usage\/\{key\}` \|/);
   });
 
+  it("the route table lists the pairing routes", () => {
+    expect(readme).toMatch(/\| GET \| `\/pair` \|[\s\S]*\| POST \| `\/pair\/token` \|[\s\S]*\| POST \| `\/pair\/end` \|/);
+  });
+
+  it("the error statuses include the body limit's 413", () => {
+    expect(readme).toMatch(/Statuses:[\s\S]*`413` body too large \(code `payload-too-large`\)/);
+  });
+
+  it("the security section says where a stored usage URL may point", () => {
+    expect(readme).toMatch(/## Security[\s\S]*usage URLs[\s\S]*origin listed in `cors\.origins`/);
+  });
+
   it("the security section is in the readme and says the Toggle protects nothing", () => {
     expect(readme).toMatch(/## Security[\s\S]*The Toggle protects nothing/);
   });
