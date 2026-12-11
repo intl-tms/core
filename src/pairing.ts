@@ -13,6 +13,12 @@ import { isHttpUrl } from "./usage.js";
 /** How long a one-time code may wait to be exchanged. */
 export const PAIRING_CODE_LIFETIME_MS = 60_000;
 
+/**
+ * How long the pop-up's Allow button stays disabled after the page appears, so
+ * a click aimed at the page underneath cannot land on it.
+ */
+export const PAIRING_ALLOW_DELAY_MS = 600;
+
 /** An editing token ends this long after the sign-in it came from, at the latest. */
 export const EDITING_TOKEN_LIFETIME_MS = 10 * 60 * 60 * 1000;
 
@@ -47,11 +53,26 @@ export interface PairingRecord<U extends Identity = Identity> {
 export interface PairingStore<U extends Identity = Identity> {
   save(record: PairingRecord<U>): MaybePromise<void>;
   find(digest: string): MaybePromise<PairingRecord<U> | null | undefined>;
-  update(record: PairingRecord<U>): MaybePromise<void>;
+  /**
+   * Replaces a record that is still there, and never creates one: a token ended
+   * while it was being re-checked must stay ended. May answer whether the
+   * record was there; `false` refuses the request that asked.
+   */
+  update(record: PairingRecord<U>): MaybePromise<boolean | void>;
   /** Deletes a record and says whether it was there, so a code is used once even when two exchanges race. */
   delete(digest: string): MaybePromise<boolean>;
   /** Deletes every record of an identity. */
   deleteAllOf(id: string): MaybePromise<void>;
+  /**
+   * Records that every sign-in of an identity up to `at` has ended. It is
+   * written before `deleteAllOf`, and read back after a code or token is
+   * saved, so a record saved while the end ran is refused and deleted. Keep
+   * the latest end of each identity at least {@link EDITING_TOKEN_LIFETIME_MS}
+   * (or your `lifetimeMs`); `deleteAllOf` must not delete it.
+   */
+  markEnded(id: string, at: number): MaybePromise<void>;
+  /** The latest end {@link PairingStore.markEnded} recorded for an identity, or nothing. */
+  endedAt(id: string): MaybePromise<number | null | undefined>;
 }
 
 /** The Editor signed in to the website's login, as the pop-up's request carries it. */
@@ -136,6 +157,11 @@ export const PAIRING_TEXT = {
   unknownOrigin: "This sign-in was not asked for by a workbench this website knows. Nothing was handed over.",
   badChallenge: "This sign-in address is incomplete. Press Sign in in the workbench again.",
   noSession: "The website's login did not say who is signed in. Nothing was handed over.",
+  confirm: "A workbench asks to read and save translations on this website as you. Allow it only if you opened it yourself.",
+  workbench: "Workbench:",
+  signedInAs: "Signed in as:",
+  allow: "Allow",
+  cancel: "Cancel",
 } as const;
 
 const CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
@@ -168,26 +194,52 @@ const scriptJson = (value: unknown): string => JSON.stringify(value).replace(/</
  * from the request except what was checked, and it is written as text.
  *
  * The script reaches the window through its globals (`opener`, `close`, and
- * the line by its id), because this module is server code and names no
- * browser global itself.
+ * the line and buttons by their ids), because this module is server code and
+ * names no browser global itself.
  */
-function page(status: number, lines: { text: string; help?: string | undefined }, handOver?: { message: Record<string, unknown>; origin: string }): Response {
+function page(
+  status: number,
+  lines: { text: string; help?: string | undefined },
+  handOver?: { message: Record<string, unknown>; origin: string; confirm?: { name?: string | undefined } },
+): Response {
   const nonce = randomText();
   const help = lines.help === undefined ? "" : `<p>${escapeHtml(lines.help)}</p>`;
+  const confirm = handOver?.confirm;
+  // A code is handed over only after the Editor presses Allow: any page on a
+  // listed origin can open this pop-up, and the Editor must see which one asks.
+  const details =
+    handOver === undefined || confirm === undefined
+      ? ""
+      : `<dl><dt>${escapeHtml(PAIRING_TEXT.workbench)}</dt><dd><strong>${escapeHtml(handOver.origin)}</strong></dd>${
+          confirm.name === undefined ? "" : `<dt>${escapeHtml(PAIRING_TEXT.signedInAs)}</dt><dd>${escapeHtml(confirm.name)}</dd>`
+        }</dl><p><button type="button" id="allow" disabled>${escapeHtml(PAIRING_TEXT.allow)}</button> <button type="button" id="cancel">${escapeHtml(PAIRING_TEXT.cancel)}</button></p>`;
   const script =
     handOver === undefined
       ? ""
-      : `<script nonce="${nonce}">const message = ${scriptJson(handOver.message)};
+      : confirm === undefined
+        ? `<script nonce="${nonce}">const message = ${scriptJson(handOver.message)};
 if (opener) {
   opener.postMessage(message, ${scriptJson(handOver.origin)});
   close();
-} else if (message.code !== undefined) {
-  line.textContent = ${scriptJson(PAIRING_TEXT.noOpener)};
-}</script>`;
+}</script>`
+        : `<script nonce="${nonce}">const message = ${scriptJson(handOver.message)};
+cancel.addEventListener("click", () => close());
+setTimeout(() => { allow.disabled = false; }, ${PAIRING_ALLOW_DELAY_MS});
+allow.addEventListener("click", () => {
+  if (allow.disabled) return;
+  allow.disabled = true;
+  if (opener) {
+    opener.postMessage(message, ${scriptJson(handOver.origin)});
+    line.textContent = ${scriptJson(PAIRING_TEXT.signedIn)};
+    close();
+  } else {
+    line.textContent = ${scriptJson(PAIRING_TEXT.noOpener)};
+  }
+});</script>`;
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(PAIRING_TEXT.title)}</title>
-<style nonce="${nonce}">body{font:16px/1.5 system-ui,sans-serif;margin:2rem auto;padding:0 1rem;max-width:32rem}</style></head>
-<body><h1>${escapeHtml(PAIRING_TEXT.title)}</h1><p id="line">${escapeHtml(lines.text)}</p>${help}${script}</body></html>`;
+<style nonce="${nonce}">body{font:16px/1.5 system-ui,sans-serif;margin:2rem auto;padding:0 1rem;max-width:32rem}dl{margin:1rem 0}dd{margin:0 0 .5rem}button{font:inherit;padding:.4rem 1rem}</style></head>
+<body><h1>${escapeHtml(PAIRING_TEXT.title)}</h1><p id="line">${escapeHtml(lines.text)}</p>${help}${details}${script}</body></html>`;
   return new Response(html, {
     status,
     headers: {
@@ -232,15 +284,33 @@ export function createPairing<U extends Identity>(options: PairingOptions<U>): P
         await store.delete(digest);
         return undefined;
       }
+      // Ended while the identity provider was asked (signing out, the
+      // emergency stop): an end wins, and the update must not bring it back.
+      const still = await store.find(digest);
+      if (still === null || still === undefined || still.kind !== "token") return undefined;
       record = { ...record, user: current.user, grant: current.grant, checkedAt: at };
-      await store.update(record);
+      if ((await store.update(record)) === false) return undefined;
     }
     return record.user;
+  };
+
+  /**
+   * Whether an end has caught a record that was just saved: a sign-out or the
+   * emergency stop that ran while the record was being made. Its record is
+   * deleted. The end is recorded before the records are deleted, so a record
+   * saved after that deletion always finds it here.
+   */
+  const endedSince = async (record: PairingRecord<U>): Promise<boolean> => {
+    const ended = await store.endedAt(record.user.id);
+    if (ended === null || ended === undefined || ended < record.signedInAt) return false;
+    await store.delete(record.digest);
+    return true;
   };
 
   const pairing: Pairing<U> = {
     user,
     endAllOf: async (id) => {
+      await store.markEnded(id, now());
       await store.deleteAllOf(id);
     },
   };
@@ -269,7 +339,7 @@ export function createPairing<U extends Identity>(options: PairingOptions<U>): P
       if (session === null || session === undefined) return page(403, { text: PAIRING_TEXT.noSession });
       const code = randomText();
       const at = now();
-      await store.save({
+      const issued: PairingRecord<U> = {
         digest: await digestOf(code),
         kind: "code",
         user: session.user,
@@ -279,8 +349,11 @@ export function createPairing<U extends Identity>(options: PairingOptions<U>): P
         endsAt: at + PAIRING_CODE_LIFETIME_MS,
         challenge,
         origin,
-      });
-      return page(200, { text: PAIRING_TEXT.signedIn }, { message: { type: PAIRING_MESSAGE_TYPE, code }, origin });
+      };
+      await store.save(issued);
+      if (await endedSince(issued)) return page(403, { text: PAIRING_TEXT.noSession });
+      const name = typeof session.user.name === "string" && session.user.name !== "" ? session.user.name : undefined;
+      return page(200, { text: PAIRING_TEXT.confirm }, { message: { type: PAIRING_MESSAGE_TYPE, code }, origin, confirm: { name } });
     },
 
     async exchange(request, body) {
@@ -296,7 +369,9 @@ export function createPairing<U extends Identity>(options: PairingOptions<U>): P
       const endsAt = record.signedInAt + lifetime;
       if (at >= endsAt) return refused("the sign-in has ended");
       const token = `${EDITING_TOKEN_PREFIX}${randomText()}`;
-      await store.save({ digest: await digestOf(token), kind: "token", user: record.user, grant: record.grant, signedInAt: record.signedInAt, checkedAt: record.checkedAt, endsAt });
+      const issued: PairingRecord<U> = { digest: await digestOf(token), kind: "token", user: record.user, grant: record.grant, signedInAt: record.signedInAt, checkedAt: record.checkedAt, endsAt };
+      await store.save(issued);
+      if (await endedSince(issued)) return refused("the sign-in has ended");
       const name = typeof record.user.name === "string" && record.user.name !== "" ? { name: record.user.name } : {};
       return new Response(JSON.stringify({ token, ...name }), { status: 200, headers: { "content-type": "application/json", "cache-control": "no-store" } });
     },
@@ -314,6 +389,7 @@ export function createPairing<U extends Identity>(options: PairingOptions<U>): P
 /** A pairing store in memory, for tests and demos. Records are lost on restart and are not shared between servers. */
 export interface MemoryPairingStore<U extends Identity> extends PairingStore<U> {
   delete(digest: string): boolean;
+  update(record: PairingRecord<U>): boolean;
   /** How many records it holds. */
   size(): number;
   /** Copies of every record. */
@@ -323,19 +399,32 @@ export interface MemoryPairingStore<U extends Identity> extends PairingStore<U> 
 /** Creates a pairing store in memory. A website keeps its records in its database instead. */
 export function createMemoryPairingStore<U extends Identity = Identity>(): MemoryPairingStore<U> {
   const records = new Map<string, PairingRecord<U>>();
+  const ends = new Map<string, number>();
   return {
-    save: (record) => void records.set(record.digest, structuredClone(record)),
+    save: (record) => {
+      // Codes nobody exchanged would otherwise stay for as long as the process.
+      // A new code is issued at its end minus its lifetime: pairing's own clock.
+      if (record.kind === "code") {
+        const at = record.endsAt - PAIRING_CODE_LIFETIME_MS;
+        for (const [digest, kept] of records) if (kept.endsAt <= at) records.delete(digest);
+      }
+      records.set(record.digest, structuredClone(record));
+    },
     find: (digest) => {
       const record = records.get(digest);
       return record === undefined ? undefined : structuredClone(record);
     },
     update: (record) => {
-      if (records.has(record.digest)) records.set(record.digest, structuredClone(record));
+      if (!records.has(record.digest)) return false;
+      records.set(record.digest, structuredClone(record));
+      return true;
     },
     delete: (digest) => records.delete(digest),
     deleteAllOf: (id) => {
       for (const [digest, record] of records) if (record.user.id === id) records.delete(digest);
     },
+    markEnded: (id, at) => void ends.set(id, Math.max(at, ends.get(id) ?? at)),
+    endedAt: (id) => ends.get(id),
     size: () => records.size,
     records: () => [...records.values()].map((record) => structuredClone(record)),
   };

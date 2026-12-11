@@ -44,4 +44,23 @@ describe("wordDiff: what changed from one value to another, by word", () => {
     const join = (keep: DiffPart["kind"]) => parts.filter((part) => part.kind === "same" || part.kind === keep).map((part) => part.text).join("");
     expect([join("removed"), join("added")]).toEqual(["Gem alle ændringer i din kurv", "Gem ændringer i kurven nu"]);
   });
+
+  it("WD10 values too large to compare word by word are shown as one removal and one addition around what they share at the ends", () => {
+    const words = Array.from({ length: 2000 }, (_, i) => `w${i}`);
+    const from = words.join(" ");
+    const to = words.map((word, i) => (i % 2 === 1 ? `x${i}` : word)).join(" ");
+    const parts = wordDiff(from, to);
+    expect(parts).toEqual([
+      { kind: "same", text: "w0 " },
+      { kind: "removed", text: from.slice(3) },
+      { kind: "added", text: to.slice(3) },
+    ]);
+  });
+
+  it("WD11 a large value with a small change still shows the change, after what both share at the start and the end", () => {
+    const words = Array.from({ length: 5000 }, (_, i) => `w${i}`);
+    const from = words.join(" ");
+    const to = words.map((word, i) => (i === 2500 ? "changed" : word)).join(" ");
+    expect(text(wordDiff(from, to))).toBe(from.replace(" w2500 ", " [-w2500][+changed] "));
+  });
 });

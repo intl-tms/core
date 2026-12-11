@@ -15,6 +15,7 @@ import { createLog, LOG_EMPTY_TEXT, type Log } from "./panel-log.js";
 import { createPanelStore, type HistoryLoad, type PanelConfig, type PanelHistory, type PanelState, type PersistOutcome } from "./panel-store.js";
 import { THEMES, memoryTheme, type ThemeSetting } from "./panel-theme.js";
 import type { SessionSink } from "./session.js";
+import { isHttpUrl } from "./usage.js";
 import { fieldText, type HistoryEntry, type HistoryQuery } from "./wire.js";
 
 const list = (items: readonly string[]): string => items.join(", ");
@@ -1329,7 +1330,11 @@ export function createPanelView(options: PanelViewOptions): PanelView {
       if (usage.count > 1) row.append(" ", element("span", "usage-count", TEXT.usedOnCount(usage.count)));
       const seen = relativeTime(usage.lastSeen, now());
       if (seen !== "") row.append(" ", element("span", "usage-time", seen));
-      row.addEventListener("click", () => options.navigate?.(url));
+      // A stored address is followed only when it is http(s): any other scheme
+      // could run in the Host's page, whatever the Host's navigate checks.
+      row.addEventListener("click", () => {
+        if (isHttpUrl(url)) options.navigate?.(url);
+      });
       const item = element("li");
       item.append(row);
       items.push(item);

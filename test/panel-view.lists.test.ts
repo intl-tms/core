@@ -69,6 +69,13 @@ describe("panel view: Used on", () => {
     expect(view.callbacks.navigate).toHaveBeenCalledWith("https://x.example/pricing?a=1");
   });
 
+  it.each(["javascript:alert(1)", "data:text/html,<script>alert(1)</script>", "not an address"])("VL9b activating a row whose address is not http(s) never navigates: %s", (url) => {
+    const view = opened();
+    view.driver.setUsage("hero.title", [usage(url)], false);
+    usageRows(view)[0]?.click();
+    expect(view.callbacks.navigate).not.toHaveBeenCalled();
+  });
+
   it("VB35 a Used on row is a button", () => {
     const view = opened();
     view.driver.setUsage("hero.title", [usage("https://x.example/pricing")], false);

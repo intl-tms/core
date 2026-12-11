@@ -4,6 +4,22 @@
 import type { UsageEntry } from "./wire.js";
 
 /**
+ * The most keys one usage report may carry. A page's text can hold Markers the
+ * website did not render (anything a visitor could write), and each key is a
+ * stored row, so a report is bounded.
+ */
+export const USAGE_REPORT_MAX_KEYS = 5000;
+
+/** The longest key a usage report may name, in characters. */
+export const USAGE_KEY_MAX_LENGTH = 1000;
+
+/** The longest page title a usage report may carry, in characters. It is stored once per key. */
+export const USAGE_TITLE_MAX_LENGTH = 1000;
+
+/** The longest page address a usage report may carry, in characters. It is stored once per key. */
+export const USAGE_URL_MAX_LENGTH = 2048;
+
+/**
  * Reduces a URL to its origin plus path, dropping the query and the fragment.
  * Parameterised routes stay distinct while tracking noise collapses. A value
  * that is not an absolute URL comes back unchanged.
