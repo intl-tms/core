@@ -1,7 +1,7 @@
 {
   "name": "@intl-tms/core",
   "version": "0.6.0",
-  "description": "Core of an in-context translation management system: marker codec, catalog marking, request handler, page-side editing flow, panel state machine and a Storybook addon.",
+  "description": "In-context translation editing for websites: mark your i18n catalog, serve the editing endpoints, and let Editors change text on the live page with the Intl TMS Chrome extension or in Storybook.",
   "type": "module",
   "sideEffects": false,
   "license": "MIT",
@@ -20,7 +20,10 @@
     "tms",
     "in-context-editing",
     "next-intl",
-    "localization"
+    "react-intl",
+    "localization",
+    "storybook",
+    "chrome-extension"
   ],
   "files": [
     "dist"

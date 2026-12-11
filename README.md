@@ -7,7 +7,8 @@
 > route, and sets no limit on request rate; set that, and a smaller body limit
 > if you want one, in your server or proxy.
 
-Documentation: <https://intl-tms.github.io/>
+Documentation: <https://intl-tms.github.io/> · Every part of the system:
+<https://github.com/orgs/intl-tms/repositories>
 
 The **Core** of an in-context translation management system: the library-agnostic
 package that sits on both sides of the seam between a website and the editing
@@ -15,9 +16,10 @@ tools that work on it.
 
 A website renders translated text. The Core makes every rendered string carry an
 invisible identifier of the translation key it came from. An editing tool running
-on the page (a browser extension, a component-workbench addon) decodes those
-identifiers, lets an Editor Alt-click any text, edit it in every Locale, and save it.
-The website stores the change through a storage adapter **you** write.
+on the page ([the Intl TMS extension for Chrome](https://chromewebstore.google.com/detail/intl-tms/cnapjcipohjhobjhkmigljjfkagjcbke),
+or [the Storybook addon](#storybook)) decodes those identifiers, lets an Editor
+Alt-click any text, edit it in every Locale, and save it. The website stores the
+change through a storage adapter **you** write.
 
 - **Call sites never change.** Marking happens once, on the assembled message
   Catalog, before your i18n library sees it.
