@@ -5,6 +5,7 @@ import { ConfigError } from "../src/config.js";
 import { createHandler } from "../src/handler.js";
 import { createMemoryPairingStore, createPairing, PAIRING_ALLOW_DELAY_MS, PAIRING_CODE_LIFETIME_MS, type PairingOptions, type PairingRecord } from "../src/pairing.js";
 import { EDITING_TOKEN_HEADER, EDITING_TOKEN_PREFIX } from "../src/sign-in.js";
+import { PAIRING_BODY_MAX_BYTES } from "../src/handler.js";
 import { MOUNT, ORIGIN, config, setup } from "./support/harness.js";
 
 // Pairing (section 9.1): a workbench on another site signs an Editor in with
@@ -279,6 +280,12 @@ describe("exchanging the code", () => {
     expect((await site.exchange(code, proof)).status).toBe(400);
   });
 
+  it("reads only a small body: the route is open to anyone", async () => {
+    const site = website();
+    const reply = await site.call("POST", `${MOUNT}/pair/token`, { origin: WORKBENCH, rawBody: JSON.stringify({ code: "x".repeat(PAIRING_BODY_MAX_BYTES), proof: "y" }) });
+    expect([reply.status, reply.body.code]).toEqual([413, "payload-too-large"]);
+  });
+
   it("is refused after 60 seconds", async () => {
     const site = website();
     const proof = newProof();
@@ -415,6 +422,56 @@ describe("the editing token", () => {
     expect((await site.call("GET", `${MOUNT}/config`, site.withToken(token))).status).toBe(401);
     expect(site.store.size()).toBe(0);
     expect((await site.call("GET", `${MOUNT}/config`, site.withToken(token))).status).toBe(401);
+  });
+
+  it("ended while a code is being exchanged: no token is given and none is kept", async () => {
+    const inner = createMemoryPairingStore<User>();
+    let racing = false;
+    const site = website({
+      store: {
+        ...inner,
+        // The emergency stop lands after the code is used up, before the token is saved.
+        delete: async (digest) => {
+          const record = await inner.find(digest);
+          const deleted = inner.delete(digest);
+          if (racing && record?.kind === "code") await site.pairing.endAllOf(record.user.id);
+          return deleted;
+        },
+      },
+    });
+    const proof = newProof();
+    const page = await site.popUp(await challengeOf(proof), "ada");
+    racing = true;
+    const reply = await site.exchange(site.codeIn(page.body), proof);
+    expect(reply.status).toBe(400);
+    expect(reply.body.token).toBeUndefined();
+    expect(inner.records().filter((record) => record.kind === "token")).toEqual([]);
+  });
+
+  it("ended while the pop-up issues a code: no code is handed over and none is kept", async () => {
+    const site = website({
+      session: async (request) => {
+        const id = /editor=(\w+)/.exec(request.headers.get("cookie") ?? "")?.[1];
+        if (id === undefined) return undefined;
+        const session = { user: structuredClone(site.accounts.get(id)!.user), grant: `grant-${id}`, signedInAt: 1_000_000 };
+        // Signing out lands after the session was read, before the code is saved.
+        await site.pairing.endAllOf(id);
+        return session;
+      },
+    });
+    const proof = newProof();
+    const page = await site.popUp(await challengeOf(proof), "ada");
+    expect(site.codeIn(page.body)).toBeUndefined();
+    expect(site.store.records()).toEqual([]);
+  });
+
+  it("an end does not refuse a sign-in that came after it", async () => {
+    const site = website();
+    await site.pairing.endAllOf("ada");
+    site.advance(1000);
+    site.signedInAt.set("ada", 1_000_000 + 1000);
+    const token = await site.pair("ada");
+    expect((await site.call("GET", `${MOUNT}/config`, site.withToken(token))).status).toBe(200);
   });
 
   it("is not brought back by a store whose update would create the record", async () => {

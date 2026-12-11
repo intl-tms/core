@@ -6,7 +6,7 @@ import { ConfigError, type FieldDef, type ResolvedConfig } from "./config.js";
 import { pairingRoutes, type Pairing } from "./pairing.js";
 import { EDITING_TOKEN_HEADER, type SignInDescriptor } from "./sign-in.js";
 import type { MaybePromise, StorageAdapter, StorageContext, UntypedStorageAdapter, UntypedWrite } from "./storage.js";
-import { isHttpUrl, USAGE_KEY_MAX_LENGTH, USAGE_REPORT_MAX_KEYS } from "./usage.js";
+import { isHttpUrl, USAGE_KEY_MAX_LENGTH, USAGE_REPORT_MAX_KEYS, USAGE_TITLE_MAX_LENGTH, USAGE_URL_MAX_LENGTH } from "./usage.js";
 import { conflictingColumns, isEmptyPatch, readHistoryEntry, writePatch, type ExpectedValues, type HistoryEntry, type HistoryPage, type HistoryQuery, type KeyMeta, type UsageReport } from "./wire.js";
 
 
@@ -98,6 +98,21 @@ function historyPage(source: HistorySource | undefined | null): HistoryPage {
   return source.next === undefined || source.next === "" ? { entries } : { entries, next: source.next };
 }
 
+/**
+ * The most bytes of a request body the handler reads. A larger body is 413
+ * before it is parsed. Your server or proxy may set a smaller limit.
+ */
+export const REQUEST_BODY_MAX_BYTES = 1024 * 1024;
+
+/** The most bytes of a body the open pairing route reads: it needs only a code and a proof, and anyone may call it. */
+export const PAIRING_BODY_MAX_BYTES = 4096;
+
+/**
+ * The longest value or field a write may store, in characters. A stored value
+ * is served to every Editor and compared word by word in their panel's History.
+ */
+export const WRITE_VALUE_MAX_LENGTH = 100_000;
+
 /** One function from a web request to a web response. It never rejects. */
 export type Handler = (request: Request) => Promise<Response>;
 
@@ -136,6 +151,7 @@ export type ErrorCode =
   | "conflict"
   | "forbidden-origin"
   | "unsupported-media-type"
+  | "payload-too-large"
   | "internal-error";
 
 function json(status: number, body: unknown, headers?: Record<string, string>): Response {
@@ -297,6 +313,7 @@ export function createHandler<C extends AnyConfig>(options: HandlerOptions<C>): 
     if (typeof locale !== "string") return bad("locale must be a string");
     if (!locales.has(locale)) return bad(`unknown locale "${locale}" -- configured: [${localeList}]`);
     if (value !== undefined && typeof value !== "string") return bad("value must be a string");
+    if (typeof value === "string" && value.length > WRITE_VALUE_MAX_LENGTH) return bad(`value is longer than ${WRITE_VALUE_MAX_LENGTH} characters`);
     if (fields !== undefined && !isObject(fields)) return bad("fields must be an object");
     const write: UntypedWrite = { locale };
     if (value !== undefined) write.value = value as string;
@@ -308,6 +325,7 @@ export function createHandler<C extends AnyConfig>(options: HandlerOptions<C>): 
         if (declared.type === "readonly") return bad(`field "${name}" is readonly`);
         const column = fields[name];
         if (typeof column !== "string") return bad(`field "${name}" must be a string`);
+        if (column.length > WRITE_VALUE_MAX_LENGTH) return bad(`field "${name}" is longer than ${WRITE_VALUE_MAX_LENGTH} characters`);
         if (declared.options !== undefined && column !== "" && !declared.options.has(column)) return bad(`field "${name}" must be one of [${declared.optionList}]`);
         setColumn(clean, name, column);
       }
@@ -359,15 +377,46 @@ export function createHandler<C extends AnyConfig>(options: HandlerOptions<C>): 
     return json(200, { ok: true });
   };
 
-  const readJsonObject = async (request: Request): Promise<Record<string, unknown> | Response> => {
+  const tooLarge = (limit: number) => fail(413, `the body is larger than ${limit} bytes`, "payload-too-large");
+
+  /** The body as text, read only up to `limit` bytes: a declared or actual size above it is a 413. */
+  const readBounded = async (request: Request, limit: number): Promise<string | Response> => {
+    const declared = Number(request.headers.get("content-length") ?? "");
+    if (Number.isFinite(declared) && declared > limit) return tooLarge(limit);
+    if (request.body === null) return "";
+    const reader = request.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) {
+        await reader.cancel();
+        return tooLarge(limit);
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let at = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, at);
+      at += chunk.byteLength;
+    }
+    return new TextDecoder().decode(bytes);
+  };
+
+  const readJsonObject = async (request: Request, limit = REQUEST_BODY_MAX_BYTES): Promise<Record<string, unknown> | Response> => {
     // A cross-site HTML form can only send text/plain, urlencoded or multipart
     // bodies without a preflight. Requiring JSON closes cookie-authenticated
     // cross-site form submission, together with the origin check.
     const type = (request.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
     if (type !== "application/json") return fail(415, "writes must be sent as application/json", "unsupported-media-type");
+    const text = await readBounded(request, limit);
+    if (text instanceof Response) return text;
     let body: unknown;
     try {
-      body = JSON.parse(await request.text());
+      body = JSON.parse(text);
     } catch {
       return bad("body must be JSON", "invalid-json");
     }
@@ -386,9 +435,13 @@ export function createHandler<C extends AnyConfig>(options: HandlerOptions<C>): 
     // Only where a page that calls these endpoints can be: this website, or an
     // origin the cross-origin policy lists. Any other address would be offered
     // to every Editor as a link from a store row one Editor wrote.
+    // The request URL is not one: a request sent straight to the server names
+    // whatever Host it likes, so only the configured origins count.
+    if (url.length > USAGE_URL_MAX_LENGTH) return bad(`url is longer than ${USAGE_URL_MAX_LENGTH} characters`);
     const at = new URL(url).origin;
-    if (at !== new URL(request.url).origin && !ownOrigins.has(at) && !corsOrigins.has(at)) return bad("url must be on this website or an origin listed in its cross-origin policy");
+    if (!ownOrigins.has(at) && !corsOrigins.has(at)) return bad("url must be on this website or an origin listed in its cross-origin policy");
     if (title !== undefined && typeof title !== "string") return bad("title must be a string");
+    if (typeof title === "string" && title.length > USAGE_TITLE_MAX_LENGTH) return bad(`title is longer than ${USAGE_TITLE_MAX_LENGTH} characters`);
     if (keys.length > USAGE_REPORT_MAX_KEYS) return bad(`at most ${USAGE_REPORT_MAX_KEYS} keys per report`);
     const entries: UsageReport["keys"] = [];
     for (let i = 0; i < keys.length; i++) {
@@ -424,7 +477,7 @@ export function createHandler<C extends AnyConfig>(options: HandlerOptions<C>): 
           methods: "POST",
           open: true,
           serve: async (request) => {
-            const body = await readJsonObject(request);
+            const body = await readJsonObject(request, PAIRING_BODY_MAX_BYTES);
             return body instanceof Response ? body : pairing.exchange(request, body);
           },
         };

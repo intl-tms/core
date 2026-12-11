@@ -13,6 +13,12 @@ export const USAGE_REPORT_MAX_KEYS = 5000;
 /** The longest key a usage report may name, in characters. */
 export const USAGE_KEY_MAX_LENGTH = 1000;
 
+/** The longest page title a usage report may carry, in characters. It is stored once per key. */
+export const USAGE_TITLE_MAX_LENGTH = 1000;
+
+/** The longest page address a usage report may carry, in characters. It is stored once per key. */
+export const USAGE_URL_MAX_LENGTH = 2048;
+
 /**
  * Reduces a URL to its origin plus path, dropping the query and the fragment.
  * Parameterised routes stay distinct while tracking noise collapses. A value

@@ -63,6 +63,16 @@ export interface PairingStore<U extends Identity = Identity> {
   delete(digest: string): MaybePromise<boolean>;
   /** Deletes every record of an identity. */
   deleteAllOf(id: string): MaybePromise<void>;
+  /**
+   * Records that every sign-in of an identity up to `at` has ended. It is
+   * written before `deleteAllOf`, and read back after a code or token is
+   * saved, so a record saved while the end ran is refused and deleted. Keep
+   * the latest end of each identity at least {@link EDITING_TOKEN_LIFETIME_MS}
+   * (or your `lifetimeMs`); `deleteAllOf` must not delete it.
+   */
+  markEnded(id: string, at: number): MaybePromise<void>;
+  /** The latest end {@link PairingStore.markEnded} recorded for an identity, or nothing. */
+  endedAt(id: string): MaybePromise<number | null | undefined>;
 }
 
 /** The Editor signed in to the website's login, as the pop-up's request carries it. */
@@ -284,9 +294,23 @@ export function createPairing<U extends Identity>(options: PairingOptions<U>): P
     return record.user;
   };
 
+  /**
+   * Whether an end has caught a record that was just saved: a sign-out or the
+   * emergency stop that ran while the record was being made. Its record is
+   * deleted. The end is recorded before the records are deleted, so a record
+   * saved after that deletion always finds it here.
+   */
+  const endedSince = async (record: PairingRecord<U>): Promise<boolean> => {
+    const ended = await store.endedAt(record.user.id);
+    if (ended === null || ended === undefined || ended < record.signedInAt) return false;
+    await store.delete(record.digest);
+    return true;
+  };
+
   const pairing: Pairing<U> = {
     user,
     endAllOf: async (id) => {
+      await store.markEnded(id, now());
       await store.deleteAllOf(id);
     },
   };
@@ -315,7 +339,7 @@ export function createPairing<U extends Identity>(options: PairingOptions<U>): P
       if (session === null || session === undefined) return page(403, { text: PAIRING_TEXT.noSession });
       const code = randomText();
       const at = now();
-      await store.save({
+      const issued: PairingRecord<U> = {
         digest: await digestOf(code),
         kind: "code",
         user: session.user,
@@ -325,7 +349,9 @@ export function createPairing<U extends Identity>(options: PairingOptions<U>): P
         endsAt: at + PAIRING_CODE_LIFETIME_MS,
         challenge,
         origin,
-      });
+      };
+      await store.save(issued);
+      if (await endedSince(issued)) return page(403, { text: PAIRING_TEXT.noSession });
       const name = typeof session.user.name === "string" && session.user.name !== "" ? session.user.name : undefined;
       return page(200, { text: PAIRING_TEXT.confirm }, { message: { type: PAIRING_MESSAGE_TYPE, code }, origin, confirm: { name } });
     },
@@ -343,7 +369,9 @@ export function createPairing<U extends Identity>(options: PairingOptions<U>): P
       const endsAt = record.signedInAt + lifetime;
       if (at >= endsAt) return refused("the sign-in has ended");
       const token = `${EDITING_TOKEN_PREFIX}${randomText()}`;
-      await store.save({ digest: await digestOf(token), kind: "token", user: record.user, grant: record.grant, signedInAt: record.signedInAt, checkedAt: record.checkedAt, endsAt });
+      const issued: PairingRecord<U> = { digest: await digestOf(token), kind: "token", user: record.user, grant: record.grant, signedInAt: record.signedInAt, checkedAt: record.checkedAt, endsAt };
+      await store.save(issued);
+      if (await endedSince(issued)) return refused("the sign-in has ended");
       const name = typeof record.user.name === "string" && record.user.name !== "" ? { name: record.user.name } : {};
       return new Response(JSON.stringify({ token, ...name }), { status: 200, headers: { "content-type": "application/json", "cache-control": "no-store" } });
     },
@@ -371,6 +399,7 @@ export interface MemoryPairingStore<U extends Identity> extends PairingStore<U> 
 /** Creates a pairing store in memory. A website keeps its records in its database instead. */
 export function createMemoryPairingStore<U extends Identity = Identity>(): MemoryPairingStore<U> {
   const records = new Map<string, PairingRecord<U>>();
+  const ends = new Map<string, number>();
   return {
     save: (record) => {
       // Codes nobody exchanged would otherwise stay for as long as the process.
@@ -394,6 +423,8 @@ export function createMemoryPairingStore<U extends Identity = Identity>(): Memor
     deleteAllOf: (id) => {
       for (const [digest, record] of records) if (record.user.id === id) records.delete(digest);
     },
+    markEnded: (id, at) => void ends.set(id, Math.max(at, ends.get(id) ?? at)),
+    endedAt: (id) => ends.get(id),
     size: () => records.size,
     records: () => [...records.values()].map((record) => structuredClone(record)),
   };

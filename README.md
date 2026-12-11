@@ -2,8 +2,10 @@
 
 > [!IMPORTANT]
 > The Core is not an identity provider: every request is allowed or denied by
-> the `authorize` check you build, from your own login for Editors. It sets no
-> limit on request body size or request rate; set those in your server or proxy.
+> the `authorize` check you build, from your own login for Editors. It reads at
+> most `REQUEST_BODY_MAX_BYTES` (1 MiB) of a body, 4 KB on the open pairing
+> route, and sets no limit on request rate; set that, and a smaller body limit
+> if you want one, in your server or proxy.
 
 Documentation: <https://intl-tms.github.io/>
 
@@ -175,7 +177,7 @@ Things to know:
   import { createHandler, createPairing, sessionCheck } from "@intl-tms/core";
 
   const pairing = createPairing({
-    store: pairingStore, // save, find, update (never creates), delete, deleteAllOf: in your database
+    store: pairingStore, // save, find, update (never creates), delete, deleteAllOf, markEnded, endedAt: in your database
     signIn: (returnTo) => `/editors/sign-in?return=${encodeURIComponent(returnTo)}`,
     session: (request) => editorSessions.forPairing(request), // { user, grant, signedInAt }
     recheck: (user, grant) => identityProvider.recheck(user, grant),
@@ -192,8 +194,11 @@ Things to know:
   other origin. Every page on a listed origin can open the pop-up, so list
   `localhost` only in development. Your store's `update` must replace a record
   that is still there and never create one, so a token ended while it was being
-  re-checked stays ended. Call `pairing.endAllOf(id)` when an Editor signs out
-  on the website and in your emergency stop.
+  re-checked stays ended. `markEnded(id, at)` keeps the latest end of each
+  identity (for at least the token lifetime) where `deleteAllOf` does not reach
+  it, and `endedAt(id)` reads it back: a code or token saved while an end runs
+  is refused. Call `pairing.endAllOf(id)` when an Editor signs out on the
+  website and in your emergency stop.
 - **A published Storybook may be public.** Without a token it cannot read
   stored values or save.
 - **Off means off here too.** With the switch off, `tms.mark` returns the very
@@ -456,9 +461,9 @@ consume them, so pin an exact version if you build on them.
 | Message classification | `tagNames`, `hasTags`, `isPlain`, `tagMismatch`, `isSharedKey`, `SHARED_NOTICE` |
 | Configuration | `resolveConfig`, `ConfigError`, `PROTOCOL_VERSION`, `resolveEndpoint` |
 | Wire helpers | `fieldText`, `writePatch`, `isEmptyPatch`, `conflictingColumns` |
-| Usage helpers | `normalizeUrl`, `usageSignature`, `USAGE_REPORT_MAX_KEYS`, `USAGE_KEY_MAX_LENGTH` |
+| Usage helpers | `normalizeUrl`, `usageSignature`, `USAGE_REPORT_MAX_KEYS`, `USAGE_KEY_MAX_LENGTH`, `USAGE_TITLE_MAX_LENGTH`, `USAGE_URL_MAX_LENGTH` |
 | Storage | `createMemoryAdapter`, `detectAdapterCapabilities`, `runAdapterConformance` |
-| Handler | `createHandler` |
+| Handler | `createHandler`, `REQUEST_BODY_MAX_BYTES`, `PAIRING_BODY_MAX_BYTES`, `WRITE_VALUE_MAX_LENGTH` |
 | Authorization | `sessionCheck`, `anyOf`, `allowAll`, `isEditingRequest`, `HELP_TEXT_MAX_LENGTH` |
 | Pairing (Storybook sign-in) | `createPairing`, `createMemoryPairingStore`, `EDITING_TOKEN_HEADER`, `EDITING_TOKEN_PREFIX`, `EDITING_TOKEN_LIFETIME_MS`, `EDITING_TOKEN_RECHECK_MS`, `PAIRING_CODE_LIFETIME_MS`, `PAIRING_ALLOW_DELAY_MS`, `PAIRING_TEXT` |
 

@@ -670,3 +670,47 @@ rule of building only those a milestone lists:
 - **The memory pairing store drops ended codes** each time it saves a code,
   on pairing's own clock (a code's end minus its lifetime). A database store
   should delete records past `endsAt` on a schedule.
+
+## Security audit fixes (S2)
+
+- **An end also wins over a code or token being made.** `exchange` and the
+  pop-up saved a token or code after awaiting digests and the session, so a
+  sign-out or emergency stop that ran in between found nothing to delete, and
+  the new record outlived it (up to 10 hours). `endAllOf` now records the end
+  with `PairingStore.markEnded(id, at)` *before* `deleteAllOf`, and both routes
+  read it back with `endedAt(id)` after saving: a record whose sign-in is not
+  later than the end is deleted and refused. Writing the end first means a
+  record saved after the deletion always finds it. `deleteAllOf` must not
+  delete the end; keep each identity's latest end for at least the token
+  lifetime. Both methods are required, so a store written for 0.5 fails to
+  compile rather than staying open to the race. A sign-in after the end pairs
+  as before.
+- **Bodies are read up to a limit.** `REQUEST_BODY_MAX_BYTES` (1 MiB) for every
+  JSON body, `PAIRING_BODY_MAX_BYTES` (4 KB) on the open `/pair/token` route,
+  which anyone may call. A larger declared `Content-Length` is 413 before
+  anything is read; a larger stream is 413 once it passes the limit. Code
+  `payload-too-large`. Request rate stays the server's.
+- **A stored value is bounded:** a write's `value` and each field at most
+  `WRITE_VALUE_MAX_LENGTH` (100 000) characters.
+- **Usage reports bound their title and URL** (`USAGE_TITLE_MAX_LENGTH` 1000,
+  `USAGE_URL_MAX_LENGTH` 2048): both are stored once per key, so one report
+  could write a large title 5000 times.
+- **A usage URL's origin is checked against the configuration only.** The
+  request URL's own origin was also accepted, and a request sent straight to
+  the server names whatever Host it likes. Now only the base path's origin and
+  `cors.origins` count. This narrows "Usage URLs are on a calling origin"
+  above.
+- **The word diff is bounded.** `wordDiff` built a table of both values' word
+  counts multiplied, so one Editor's long value could freeze another Editor's
+  panel in History. What both share at the start and end is taken off first;
+  if the rest is still above `WORD_DIFF_MAX_CELLS` (1 000 000), it is shown as
+  one removal and one addition.
+- **The panel follows only http(s) "Used on" addresses,** whatever the Host's
+  `navigate` does: the handler checks them where they enter, and the view now
+  checks them where they are followed.
+- **Not done: trusted Alt-clicks only.** The highlighter accepts a synthetic
+  Alt-click, so a page can open a Selection by script. The harm (another Site
+  taking the Extension's panel and a dirty draft) is fixed in the Extension,
+  which keeps drafts per Site. Requiring `event.isTrusted` would need an
+  option through `createSession` for every test environment that cannot make
+  trusted events.

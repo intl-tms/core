@@ -49,6 +49,11 @@ describe("package entries", () => {
         "usageSignature",
         "USAGE_KEY_MAX_LENGTH",
         "USAGE_REPORT_MAX_KEYS",
+        "USAGE_TITLE_MAX_LENGTH",
+        "USAGE_URL_MAX_LENGTH",
+        "PAIRING_BODY_MAX_BYTES",
+        "REQUEST_BODY_MAX_BYTES",
+        "WRITE_VALUE_MAX_LENGTH",
         "writePatch",
       ].sort(),
     );

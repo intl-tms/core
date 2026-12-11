@@ -125,6 +125,9 @@ export function relativeTime(iso: string | undefined, now: number = Date.now()):
   return `${Math.floor(seconds / 86_400)}d ago`;
 }
 
+/** The largest word-by-word table {@link wordDiff} builds: the product of both values' word counts, after what they share at the ends. */
+export const WORD_DIFF_MAX_CELLS = 1_000_000;
+
 /** One run of a word diff: text both values share, or text only the new or only the old one has. */
 export interface DiffPart {
   kind: "same" | "added" | "removed";
@@ -138,8 +141,25 @@ export interface DiffPart {
  * gives `to` back. Where a word was replaced, the removal comes first.
  */
 export function wordDiff(from: string, to: string): DiffPart[] {
-  const a = from.split(/(\s+)/).filter((token) => token !== "");
-  const b = to.split(/(\s+)/).filter((token) => token !== "");
+  const all = { a: from.split(/(\s+)/).filter((token) => token !== ""), b: to.split(/(\s+)/).filter((token) => token !== "") };
+  // What both share at the start and at the end needs no table.
+  let start = 0;
+  while (start < all.a.length && start < all.b.length && all.a[start] === all.b[start]) start++;
+  let end = 0;
+  while (end < all.a.length - start && end < all.b.length - start && all.a[all.a.length - 1 - end] === all.b[all.b.length - 1 - end]) end++;
+  const a = all.a.slice(start, all.a.length - end);
+  const b = all.b.slice(start, all.b.length - end);
+  const head: DiffPart[] = start === 0 ? [] : [{ kind: "same", text: all.a.slice(0, start).join("") }];
+  const tail: DiffPart[] = end === 0 ? [] : [{ kind: "same", text: all.a.slice(all.a.length - end).join("") }];
+  // The table grows with the product of both lengths: a value another Editor
+  // stored could otherwise take this panel's memory. Past the bound, the rest
+  // is shown as one removal and one addition.
+  if (a.length * b.length > WORD_DIFF_MAX_CELLS) {
+    const middle: DiffPart[] = [];
+    if (a.length > 0) middle.push({ kind: "removed", text: a.join("") });
+    if (b.length > 0) middle.push({ kind: "added", text: b.join("") });
+    return [...head, ...middle, ...tail];
+  }
   // shared[i][j]: how many words a[i..] and b[j..] share, in order.
   const shared: number[][] = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
   for (let i = a.length - 1; i >= 0; i--) {
@@ -168,7 +188,12 @@ export function wordDiff(from: string, to: string): DiffPart[] {
       j++;
     }
   }
-  return parts;
+  return [...head, ...parts, ...tail].reduce<DiffPart[]>((joined, part) => {
+    const last = joined.at(-1);
+    if (last?.kind === part.kind) last.text += part.text;
+    else joined.push({ ...part });
+    return joined;
+  }, []);
 }
 
 /**
