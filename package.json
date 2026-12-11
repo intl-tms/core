@@ -1,6 +1,6 @@
 {
   "name": "@intl-tms/core",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "In-context translation editing: mark your i18n catalog, serve the editing API, and let Editors edit text in place with the Intl TMS Chrome extension or Storybook.",
   "type": "module",
   "sideEffects": false,
